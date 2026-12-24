@@ -18,9 +18,9 @@ const REASONS = [
 ];
 
 const STEPS = [
-  { title: 'Describe the job', body: 'A title is enough. Add target companies, a location or skills if you have them.' },
-  { title: 'See live openings', body: 'For your target companies, matching roles appear right away with a link to each posting.' },
-  { title: 'Search the rest', body: 'Open the best Google search first. Alternatives are ready if you want more.' },
+  { title: 'Search a job title', body: 'A title is enough. Add a location, then pick the companies you care about.' },
+  { title: 'Go through one list', body: 'Open jobs from all your companies, newest first. Save, mark as applied or hide each one.' },
+  { title: 'Come back for what is new', body: 'Your searches are remembered. Next time, new jobs are marked, and Google searches cover the rest.' },
 ];
 
 const TECHNIQUES = [
@@ -75,8 +75,8 @@ export default function JobFinderLanding() {
             search.
           </p>
           <p>
-            This tool does that part for you. Enter a role and get one strong Google search plus a few alternatives. Name
-            the companies you care about, and it also lists their open roles live.
+            This tool does that part for you. Enter a role and see open jobs read live from the companies you pick, in one
+            list. For every other company, you get one strong Google search plus a few alternatives.
           </p>
         </div>
       </section>
@@ -110,8 +110,13 @@ export default function JobFinderLanding() {
         <h2 className="text-3xl font-bold mb-4">Live Openings</h2>
         <div className="space-y-4 text-sm leading-relaxed">
           <p>
-            Greenhouse, Lever and Ashby let anyone read a company&apos;s public job board. For each company you name, your
-            browser asks all three, then shows the roles that match your title, location and date, newest first.
+            Greenhouse, Lever and Ashby let anyone read a company&apos;s public job board. Your browser reads the board
+            of each company you pick, then shows the jobs that match your title, location, date and level in one list,
+            with pay where the company publishes it.
+          </p>
+          <p>
+            You can save a job, mark it as applied or hide it. The tool also remembers your searches and marks the
+            jobs that are new since your last visit. All of this stays in your browser, with no account.
           </p>
           <p>
             Companies on other systems, such as Workday, can&apos;t be listed this way. The Google searches still cover

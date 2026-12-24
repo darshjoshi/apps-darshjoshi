@@ -4,51 +4,61 @@ import { Suspense, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { usePostHog } from 'posthog-js/react';
 import { AppLayout } from '@/components/layouts/AppLayout';
-import { SearchForm } from '@/components/job-finder/SearchForm';
-import { SearchResults } from '@/components/job-finder/SearchResults';
+import { Results } from '@/components/job-finder/Results';
+import { SearchBar } from '@/components/job-finder/SearchBar';
+import { StartView } from '@/components/job-finder/StartView';
 import { WelcomePopup } from '@/components/job-finder/WelcomePopup';
 import { JobSearch, parseSearch, serializeSearch } from '@/lib/job-finder/queries';
+import { useMemory } from '@/lib/job-finder/useMemory';
 
 const PATH = '/job-finder/try';
 
 /**
  * The URL decides what is on screen, so links, reload and the Back button all work:
- * a title shows the results, and a title plus `edit` shows the filled-in form.
+ * a title shows the jobs, and no title shows the start view.
  */
 function JobFinderTryContent() {
   const router = useRouter();
   const params = useSearchParams();
   const posthog = usePostHog();
-  const search = useMemo(() => parseSearch(params), [params]);
-  const showResults = search.title !== '' && !params.has('edit');
-  // Someone opening a shared link came for the results, not the intro.
-  const [offerWelcome] = useState(!showResults);
+  const memory = useMemory();
+  const fromUrl = useMemo(() => parseSearch(params), [params]);
+  // Someone opening a shared link came for the jobs, not the intro.
+  const [offerWelcome] = useState(fromUrl.title === '');
 
-  const handleSubmit = (next: JobSearch) => {
-    const query = serializeSearch(next);
-    // Keep the filled-in form in history, so Back returns to it.
-    window.history.replaceState(null, '', `${PATH}?${query}&edit=1`);
-    router.push(`${PATH}?${query}`);
+  // A new search starts with the companies of the last one.
+  const lastQuery = memory.searches[0]?.query;
+  const search = useMemo(
+    () =>
+      fromUrl.title || params.has('companies') || !lastQuery
+        ? fromUrl
+        : { ...fromUrl, companies: parseSearch(new URLSearchParams(lastQuery)).companies },
+    [fromUrl, params, lastQuery]
+  );
+
+  const handleSearch = (next: JobSearch) => {
+    posthog?.capture('queries_generated', {
+      job_title: next.title,
+      has_aliases: next.aliases.length > 0,
+      has_location: next.location.trim().length > 0,
+    });
+    router.push(`${PATH}?${serializeSearch(next)}`);
   };
 
-  const handleEdit = () => {
-    posthog?.capture('search_edited');
-    router.push(`${PATH}?${serializeSearch(search)}&edit=1`);
-  };
-
-  const handleReset = () => {
-    posthog?.capture('search_reset');
-    router.push(PATH);
-  };
+  // Filters replace the address, so Back leaves the search in one step.
+  const handleChange = (changes: Partial<JobSearch>) =>
+    router.replace(`${PATH}?${serializeSearch({ ...search, ...changes })}`, { scroll: false });
 
   return (
     <>
-      {showResults ? (
-        <SearchResults key={params.toString()} search={search} onEdit={handleEdit} onReset={handleReset} />
+      <SearchBar key={`${search.title}|${search.location}`} search={search} onSearch={handleSearch} />
+      {search.title ? (
+        <Results key={search.title} search={search} onChange={handleChange} />
       ) : (
-        <SearchForm initial={search} onSubmit={handleSubmit} />
+        <StartView search={search} onSearch={handleSearch} />
       )}
-      {offerWelcome && <WelcomePopup />}
+      {/* Someone with a remembered search has seen the intro. */}
+      {offerWelcome && memory.searches.length === 0 && <WelcomePopup />}
     </>
   );
 }

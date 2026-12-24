@@ -21,16 +21,16 @@ const noSubscription = () => () => {};
 
 const STEPS = [
   {
-    title: 'Pick your role.',
-    body: 'Popular searches also cover other names for the same job, like "SWE" for Software Engineer.',
+    title: 'Search a job title.',
+    body: 'You get open jobs read live from company job boards, newest first. A location is optional.',
   },
   {
-    title: 'Start simple.',
-    body: 'A job title is enough. Add skills or a location only when you get too many results.',
+    title: 'Pick your companies.',
+    body: 'Open the companies filter to add the ones you care about. It shows which can be listed live.',
   },
   {
-    title: 'Add target companies.',
-    body: 'If they hire through Greenhouse, Lever or Ashby, you see their open roles right here.',
+    title: 'Sort as you go.',
+    body: 'Save, mark as applied or hide each job. Next time, you see what is new since your last visit.',
   },
 ];
 

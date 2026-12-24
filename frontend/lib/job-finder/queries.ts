@@ -2,6 +2,9 @@
 
 export type DateRange = 'today' | '3days' | 'week' | 'month' | 'none';
 
+/** Applies to live jobs only. Google has no reliable way to filter by level. */
+export type Level = 'any' | 'entry' | 'mid' | 'senior';
+
 export interface JobSearch {
   title: string;
   aliases: string[];
@@ -11,6 +14,7 @@ export interface JobSearch {
   companies: string;
   dateRange: DateRange;
   remoteOnly: boolean;
+  level: Level;
   includeLinkedIn: boolean;
 }
 
@@ -56,8 +60,18 @@ export const DATE_RANGES: { value: DateRange; label: string; phrase: string; day
   { value: 'none', label: 'Any Time', phrase: 'from any date', days: null, tbs: '' },
 ];
 
+export const LEVELS: { value: Level; label: string; hint: string }[] = [
+  { value: 'any', label: 'Any level', hint: 'Every matching job' },
+  { value: 'entry', label: 'Entry', hint: 'Intern, new grad, junior, associate' },
+  { value: 'mid', label: 'Mid', hint: 'No level in the title, or II' },
+  { value: 'senior', label: 'Senior and up', hint: 'Senior, staff, lead, manager' },
+];
+
+/** A month, because most open jobs were posted more than a week ago. Measured by the benchmark. */
+export const DEFAULT_DATE_RANGE: DateRange = 'month';
+
 export const getDateRange = (value: DateRange) =>
-  DATE_RANGES.find((r) => r.value === value) ?? DATE_RANGES[2];
+  DATE_RANGES.find((r) => r.value === value) ?? DATE_RANGES[3];
 
 /** Google silently ignores everything after this many words. OR is not counted. */
 export const GOOGLE_WORD_LIMIT = 32;
@@ -66,6 +80,65 @@ const STARTUP_SITES = ['site:workatastartup.com', 'site:wellfound.com/jobs', 'si
 
 export const splitList = (value: string): string[] =>
   value.split(',').map((s) => s.trim()).filter(Boolean);
+
+/** Shown when the visitor has not picked any company. Small, quick boards from different fields. */
+export const STARTER_COMPANIES = [
+  'Stripe',
+  'Airbnb',
+  'Figma',
+  'Databricks',
+  'Anthropic',
+  'Reddit',
+  'Robinhood',
+  'Pinterest',
+  'Lyft',
+  'Duolingo',
+];
+
+/** Each company is a separate download in the visitor's browser. */
+export const MAX_COMPANIES = 15;
+
+/** The companies of a search: no repeats, whatever the capitals. */
+export function companyList(value: string): string[] {
+  const seen = new Set<string>();
+  return splitList(value).filter((c) => !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()));
+}
+
+/**
+ * Popular roles. `aliases` are other names for the same job, used in Google and in live jobs.
+ * `also` are narrower titles that count as the role in live jobs only, where words cost nothing.
+ * Both lists are checked by `npm run benchmark`.
+ */
+export const POPULAR_ROLES: { title: string; aliases: string[]; also?: string[] }[] = [
+  {
+    title: 'Software Engineer',
+    aliases: ['SWE', 'Software Developer'],
+    also: ['Backend Engineer', 'Frontend Engineer', 'Front End Engineer', 'Full Stack Engineer', 'Fullstack Engineer', 'Android Engineer', 'iOS Engineer', 'Mobile Engineer'],
+  },
+  { title: 'Data Engineer', aliases: ['Data Infrastructure Engineer', 'Analytics Engineer'] },
+  { title: 'AI Engineer', aliases: ['Artificial Intelligence Engineer', 'ML Engineer', 'Machine Learning Engineer'] },
+  { title: 'Data Analyst', aliases: ['BI Analyst', 'Business Intelligence Analyst'] },
+  { title: 'DevOps Engineer', aliases: ['SRE', 'Site Reliability Engineer', 'Platform Engineer'] },
+  // No aliases: "Research Scientist" and "Applied Scientist" brought in mostly lab research jobs.
+  { title: 'Data Scientist', aliases: [] },
+  { title: 'Product Manager', aliases: ['PM', 'Product Lead', 'Product Owner'] },
+  { title: 'Cybersecurity Engineer', aliases: ['Security Engineer', 'InfoSec Engineer', 'Security Analyst'] },
+  { title: 'UX Researcher', aliases: ['User Researcher', 'Design Researcher'] },
+];
+
+const popular = (title: string) => POPULAR_ROLES.find((r) => r.title.toLowerCase() === title.trim().toLowerCase());
+
+export const aliasesFor = (title: string): string[] => popular(title)?.aliases ?? [];
+
+/** "software engineer" becomes "Software Engineer" when it is a popular role. */
+export const tidyTitle = (title: string): string => popular(title)?.title ?? title.trim();
+
+/** Every title that counts as this search in live jobs. */
+export const liveTitles = (search: { title: string; aliases: string[] }): string[] => [
+  search.title,
+  ...search.aliases,
+  ...(popular(search.title)?.also ?? []),
+];
 
 // ---------------------------------------------------------------- URL state
 
@@ -81,27 +154,30 @@ export function parseSearch(params: ReadableParams): JobSearch {
     title: params.get('title')?.trim() ?? '',
     aliases: splitList(params.get('aliases') ?? ''),
     skills: params.get('skills') ?? '',
-    location: remoteOnly ? '' : params.get('location') ?? '',
+    location: params.get('location') ?? '',
     platforms:
       platformsParam === null
         ? DEFAULT_PLATFORMS
         : splitList(platformsParam).filter((p) => Object.hasOwn(PLATFORMS, p)),
-    companies: params.get('companies') ?? '',
-    dateRange: DATE_RANGES.find((r) => r.value === date)?.value ?? 'week',
+    // No companies in the link means the visitor has not chosen yet. An empty value means none.
+    companies: params.get('companies') ?? STARTER_COMPANIES.join(', '),
+    dateRange: DATE_RANGES.find((r) => r.value === date)?.value ?? DEFAULT_DATE_RANGE,
     remoteOnly,
+    level: LEVELS.find((l) => l.value === params.get('level'))?.value ?? 'any',
     includeLinkedIn: params.get('linkedin') === 'true',
   };
 }
 
 export function serializeSearch(s: JobSearch): string {
   const params = new URLSearchParams();
-  params.set('title', s.title.trim());
+  if (s.title.trim()) params.set('title', s.title.trim());
   if (s.aliases.length > 0) params.set('aliases', s.aliases.join(','));
   if (s.skills.trim()) params.set('skills', s.skills.trim());
   if (s.location.trim()) params.set('location', s.location.trim());
-  params.set('platforms', s.platforms.join(','));
-  if (s.companies.trim()) params.set('companies', s.companies.trim());
-  if (s.dateRange !== 'week') params.set('date', s.dateRange);
+  if (s.platforms.join() !== DEFAULT_PLATFORMS.join()) params.set('platforms', s.platforms.join(','));
+  params.set('companies', s.companies.trim());
+  if (s.dateRange !== DEFAULT_DATE_RANGE) params.set('date', s.dateRange);
+  if (s.level !== 'any') params.set('level', s.level);
   if (s.remoteOnly) params.set('remote', 'true');
   if (s.includeLinkedIn) params.set('linkedin', 'true');
   return params.toString();
@@ -171,6 +247,27 @@ function compose(parts: QueryParts, now: Date) {
   };
 }
 
+const REMOTE = { terms: ['remote', 'work from home'], min: 1 };
+
+function placeGroups(search: JobSearch) {
+  const locations = splitList(search.location);
+  if (search.remoteOnly) return [REMOTE];
+  return locations.length > 0 ? [{ terms: locations, min: 1 }] : [];
+}
+
+/** Finds roles at companies that have no readable job board. Covers their own career sites. */
+export function buildCompanyQuery(search: JobSearch, companies: string[], now: Date) {
+  return compose(
+    {
+      title: search.title,
+      aliases: search.aliases,
+      dateRange: search.dateRange,
+      groups: [{ terms: companies, min: 1 }, ...placeGroups(search)],
+    },
+    now
+  );
+}
+
 export function buildQueryPlan(search: JobSearch, now: Date): QueryPlan {
   const { title, aliases, dateRange } = search;
   // Picking no platform means "no preference", so search all of them.
@@ -183,8 +280,7 @@ export function buildQueryPlan(search: JobSearch, now: Date): QueryPlan {
   const skills = splitList(search.skills);
   const companies = splitList(search.companies);
   const locations = splitList(search.location);
-  const remote = { terms: ['remote', 'work from home'], min: 1 };
-  const place = search.remoteOnly ? [remote] : locations.length > 0 ? [{ terms: locations, min: 1 }] : [];
+  const place = placeGroups(search);
 
   const base: QueryParts = { sites, title, aliases, dateRange, groups: place };
   const make = (id: string, name: string, description: string, parts: Partial<QueryParts> = {}): SearchQuery => ({
@@ -225,7 +321,7 @@ export function buildQueryPlan(search: JobSearch, now: Date): QueryPlan {
   }
   if (!search.remoteOnly && locations.length > 0) {
     alternatives.push(
-      make('remote', 'Remote instead', `Swaps ${locations.join(', ')} for remote roles.`, { groups: [remote] })
+      make('remote', 'Remote instead', `Swaps ${locations.join(', ')} for remote roles.`, { groups: [REMOTE] })
     );
   }
   alternatives.push(

@@ -383,7 +383,7 @@ const options = [
 
 **Examples in Production:**
 - **ATS Boss** (`/ats-boss/try`) - ATS system selector uses custom UI
-- **Job Search X-Ray** (`/job-finder/try`) - Date range uses a button grid, platforms use checkbox cards
+- **Job Search X-Ray** (`/job-finder/try`) - Date range and level use button grids, platforms use checkbox cards
 
 ## Current Applications
 
@@ -403,17 +403,23 @@ const options = [
 - **Frontend-only**: no backend routes
 
 **Code:**
-- `lib/job-finder/queries.ts` - URL state, Google query building and ranking (pure functions)
-- `lib/job-finder/liveJobs.ts` - Reads and filters public Greenhouse, Lever and Ashby job boards
-- `lib/job-finder/job-finder.test.mjs` - Tests for both, run with `npm test` (Node 22.18+)
-- `components/job-finder/` - Form, results, live openings, welcome popup
+- `lib/job-finder/queries.ts` - URL state, popular roles, starter companies, Google query building (pure functions)
+- `lib/job-finder/liveJobs.ts` - Reads public Greenhouse, Lever and Ashby job boards
+- `lib/job-finder/matching.ts` - Decides which live jobs fit a search: title, place, level, date (pure functions)
+- `lib/job-finder/memory.ts` - Saved, applied and hidden jobs, and past searches (pure functions). `useMemory.ts` keeps it in localStorage
+- `lib/job-finder/useCompanies.ts` - One shared cache of job boards for the whole page
+- `lib/job-finder/job-finder.test.mjs` - Tests, run with `npm test` (Node 22.18+)
+- `benchmark/` - `npm run benchmark` measures whether searches return enough jobs and the right jobs. See its README
+- `components/job-finder/` - Search bar, filters, company picker, job list, start view, Google searches, welcome popup
 
 **Rules worth knowing:**
-- The URL decides what is on screen: a `title` shows results, `title` plus `edit` shows the filled-in form.
+- The URL decides what is on screen: a `title` shows the jobs, no title shows the start view. Filters replace the URL, a new search pushes it.
 - Google drops everything after 32 words without warning. Build queries through `buildQueryPlan`, which trims optional terms and reports them.
 - Use `localDate` for `after:` dates. `toISOString()` gives the UTC date, which is tomorrow during US evenings.
-- No minus keywords or experience level filter. They were removed because they did not work reliably in Google.
+- No minus keywords in Google. The level filter applies to live jobs only, where it is read from the job title.
 - Live jobs are fetched by the visitor's browser. Boards are guessed from the company name, or taken from a pasted board link.
+- Run `npm run benchmark` after any change to `matching.ts`, to popular roles or to the starter companies. Its labels were made by hand and must not be changed to make a number pass.
+- A job is "new" when its company was read on the last visit and the job was not there. A reload within 30 minutes is the same visit.
 
 ## App Development Best Practices
 

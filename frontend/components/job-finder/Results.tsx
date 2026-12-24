@@ -1,0 +1,184 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { usePostHog } from 'posthog-js/react';
+import { LiveJob, companyLabel } from '@/lib/job-finder/liveJobs';
+import { LiveFilter, Miss, filterJobs, titleMatches } from '@/lib/job-finder/matching';
+import { baseline, companyKey, isNewJob, recordVisit, searchKey } from '@/lib/job-finder/memory';
+import { JobSearch, MAX_COMPANIES, companyList, getDateRange, liveTitles, serializeSearch, splitList } from '@/lib/job-finder/queries';
+import { loadCompanies, useCompanies } from '@/lib/job-finder/useCompanies';
+import { updateMemory, useMemory } from '@/lib/job-finder/useMemory';
+import { Filters } from './Filters';
+import { GoogleSearches } from './GoogleSearches';
+import { JobList } from './JobList';
+import { JobRow } from './JobRow';
+import { SMALL, choice, dayLabel, plural } from './ui';
+
+const WHY: Record<Miss, string> = { place: 'another place', date: 'posted earlier', level: 'another level' };
+
+export function liveFilter(search: JobSearch): LiveFilter {
+  return {
+    titles: liveTitles(search),
+    locations: splitList(search.location),
+    remoteOnly: search.remoteOnly,
+    days: getDateRange(search.dateRange).days,
+    level: search.level,
+  };
+}
+
+interface ResultsProps {
+  search: JobSearch;
+  onChange: (changes: Partial<JobSearch>) => void;
+}
+
+export function Results({ search, onChange }: ResultsProps) {
+  const posthog = usePostHog();
+  const memory = useMemory();
+  const [now] = useState(() => Date.now());
+  const [onlyCompany, setOnlyCompany] = useState<string | null>(null);
+  const [showNear, setShowNear] = useState(false);
+
+  const companies = useMemo(() => companyList(search.companies).slice(0, MAX_COMPANIES), [search.companies]);
+  const answers = useCompanies(companies);
+  const results = useMemo(() => companies.map((c) => answers.get(companyKey(c))), [companies, answers]);
+  const done = useMemo(() => results.filter((r) => r !== undefined), [results]);
+  const loading = results.length - done.length;
+
+  const filter = useMemo(() => liveFilter(search), [search]);
+  const { matches, near } = useMemo(
+    () => filterJobs(done.flatMap((r) => r.boards.flatMap((b) => b.jobs)), filter, now),
+    [done, filter, now]
+  );
+
+  // Remember the search once every company has answered, so the next visit can show what is new.
+  const key = searchKey(search);
+  const query = serializeSearch(search);
+  useEffect(() => {
+    if (loading > 0) return;
+    const isRole = (job: LiveJob) => titleMatches(job.title, filter.titles);
+    updateMemory((m) => recordVisit(m, { key, query }, done, isRole, Date.now()));
+  }, [loading, done, key, query, filter.titles]);
+
+  useEffect(() => {
+    if (loading > 0) return;
+    posthog?.capture('live_jobs_loaded', {
+      company_count: done.length,
+      found_count: done.filter((r) => r.status === 'found').length,
+      error_count: done.filter((r) => !r.complete).length,
+      match_count: matches.length,
+    });
+    // Once per search, not on every filter change.
+  }, [loading === 0, key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const past = memory.searches.find((s) => s.key === key);
+  const before = past ? baseline(past, now) : null;
+  const isNew = (job: LiveJob) => before !== null && before.at !== null && isNewJob(job, before.ids);
+
+  const review = matches.filter((j) => !memory.jobs[j.id]);
+  const newCount = review.filter(isNew).length;
+  const perCompany = companies
+    .map((c) => ({ company: c, count: review.filter((j) => j.company === c).length }))
+    .filter((c) => c.count > 0)
+    .sort((a, b) => b.count - a.count);
+  const only = perCompany.some((c) => c.company === onlyCompany) ? onlyCompany : null;
+  const shown = only ? review.filter((j) => j.company === only) : review;
+
+  const failed = done.filter((r) => !r.complete).map((r) => r.company);
+  const missing = done.filter((r) => r.status === 'missing').map((r) => r.company);
+  const nearLeft = near.filter((n) => !memory.jobs[n.job.id]);
+
+  const status =
+    loading > 0
+      ? `Checking ${plural(loading, 'more company', 'more companies')}...`
+      : companies.length === 0
+        ? 'No companies picked.'
+        : `Read just now from ${plural(done.length - missing.length, "company's own job board", 'company job boards')}.`;
+
+  return (
+    <>
+      <Filters search={search} result={(c) => answers.get(companyKey(c))} onChange={onChange} />
+
+      <section aria-labelledby="jobs-heading">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
+          <h1 id="jobs-heading" className="text-2xl font-bold font-mono break-words min-w-0">
+            {plural(review.length, 'job')} to review
+            {newCount > 0 && before?.at && (
+              <span className="block sm:inline sm:ml-3 text-sm font-mono font-bold">
+                {newCount} new since {dayLabel(before.at, now)}
+              </span>
+            )}
+          </h1>
+          <p className="text-xs text-gray-600" aria-live="polite">
+            {status}
+          </p>
+        </div>
+
+        {failed.length > 0 && (
+          <p className="border-2 border-black bg-white px-4 py-3 text-sm mb-4 break-words">
+            Couldn&apos;t read every job board for {failed.map(companyLabel).join(', ')}, so some jobs may be missing.{' '}
+            <button onClick={() => loadCompanies(failed)} className="underline font-bold hover:text-gray-500">
+              Try again
+            </button>
+          </p>
+        )}
+
+        <JobList
+          now={now}
+          review={{
+            jobs: shown,
+            total: review.length,
+            isNew,
+            top: perCompany.length > 1 && (
+              <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Show one company">
+                <button aria-pressed={only === null} onClick={() => setOnlyCompany(null)} className={`px-3 py-1 text-xs ${choice(only === null)}`}>
+                  All {review.length}
+                </button>
+                {perCompany.map(({ company, count }) => (
+                  <button
+                    key={company}
+                    aria-pressed={only === company}
+                    onClick={() => setOnlyCompany(company)}
+                    className={`px-3 py-1 text-xs ${choice(only === company)}`}
+                  >
+                    {companyLabel(company)} {count}
+                  </button>
+                ))}
+              </div>
+            ),
+            empty: (
+              <p className="text-sm text-gray-700 border-2 border-gray-300 bg-white p-4">
+                {loading > 0
+                  ? 'Reading the job boards...'
+                  : companies.length === 0
+                    ? 'Pick some companies in the filters above to see their open jobs here.'
+                    : matches.length > 0
+                      ? 'You have gone through every job. Come back later for new ones.'
+                      : nearLeft.length > 0
+                        ? 'No job fits all your filters right now. The ones below come close.'
+                        : `None of your companies has an open ${search.title} job right now. Try another title, or add companies.`}
+              </p>
+            ),
+          }}
+        />
+
+        {nearLeft.length > 0 && (
+          <div className="mt-6">
+            <button aria-expanded={showNear} onClick={() => setShowNear(!showNear)} className={SMALL}>
+              {showNear ? 'Hide' : 'Show'} {plural(nearLeft.length, 'more job')} that {nearLeft.length === 1 ? 'matches' : 'match'} the
+              title but not your filters
+            </button>
+            {showNear && (
+              <ul className="space-y-2 mt-3">
+                {nearLeft.slice(0, 50).map(({ job, why }) => (
+                  <JobRow key={job.id} job={job} now={now} note={`Not in your list: ${why.map((w) => WHY[w]).join(', ')}`} />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
+      <GoogleSearches search={search} now={now} missing={missing} onChange={onChange} />
+    </>
+  );
+}
