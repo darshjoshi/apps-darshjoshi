@@ -84,7 +84,9 @@ export const titleMatches = (jobTitle: string, titles: string[]): boolean => loc
 // --------------------------------------------------------------------- Level
 
 const ENTRY =
-  /\b(intern|internship|interns|new grad|new graduate|graduate|university|early career|early in career|entry level|junior|jr|apprentice|apprenticeship|trainee|associate|co op|student|i|1)\b/;
+  /\b(intern|internship|interns|new grad|new graduate|graduate|university|early career|early in career|entry level|junior|jr|apprentice|apprenticeship|trainee|co op|student)\b/;
+/** Entry words that lose to a senior word: "Senior Software Engineer I" is senior. */
+const ENTRY_UNLESS_SENIOR = /\b(associate|i|1)\b/;
 const SENIOR =
   /\b(senior|sr|staff|principal|lead|head|director|vp|vice president|manager|architect|distinguished|fellow|chief|expert|iii|iv|v|3|4|5)\b/;
 
@@ -97,9 +99,10 @@ export function levelOf(jobTitle: string, titles: string[]): Exclude<Level, 'any
   const parts = found?.parts ?? partsOf(jobTitle);
   const role = found?.need.flatMap((w) => [w, ...Object.keys(FIELD).filter((f) => FIELD[f] === w)]) ?? [];
   const text = (from: string[][]) => from.flat().filter((w) => !role.includes(w)).join(' ');
-  if (ENTRY.test(text(parts)) && !/\bassociate (director|principal|vp|vice)\b/.test(text(parts))) return 'entry';
+  if (ENTRY.test(text(parts))) return 'entry';
   // After the role comes the team, and "Software Engineer, Ads Manager" works on a product called Ads Manager.
-  return SENIOR.test(text(found ? parts.slice(0, found.part + 1) : parts)) ? 'senior' : 'mid';
+  if (SENIOR.test(text(found ? parts.slice(0, found.part + 1) : parts))) return 'senior';
+  return ENTRY_UNLESS_SENIOR.test(text(parts)) ? 'entry' : 'mid';
 }
 
 // ------------------------------------------------------------------ Location
@@ -135,9 +138,11 @@ const US_CITIES = [
   'los angeles', 'dc', 'miami', 'houston', 'dallas', 'phoenix', 'philadelphia', 'san diego', 'bellevue', 'portland',
   'minneapolis', 'pittsburgh', 'nashville', 'detroit', 'raleigh', 'salt lake city',
 ];
-/** State codes after a comma, as in "Houston, TX". CA is left out because it also means Canada. */
-const US_STATE_CODE =
-  /,\s*(AL|AK|AZ|AR|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b/;
+/**
+ * State codes after a comma, as in "Houston, TX". Codes that boards also use for a country are
+ * left out (CA Canada, DE Germany, IN India, IL Israel and so on). Their big cities are listed above.
+ */
+const US_STATE_CODE = /,\s*(AK|AZ|CT|FL|HI|IA|KS|KY|MI|MO|MS|NC|ND|NH|NJ|NM|NV|NY|OH|OK|OR|RI|TX|UT|VA|VT|WA|WI|WV|WY|DC)\b/;
 const UNITED_STATES = ['us', 'usa', 'united states', 'u s', ...US_STATES, ...US_CITIES];
 
 /** Other ways a board may write the place someone typed. */
@@ -192,7 +197,11 @@ function oncePerRole<T>(items: T[], jobOf: (item: T) => LiveJob, merge: (item: T
       first.set(key, out.push(item) - 1);
     } else {
       const kept = jobOf(out[at]);
-      out[at] = merge(out[at], { ...kept, locations: [...new Set([...kept.locations, ...job.locations])] });
+      out[at] = merge(out[at], {
+        ...kept,
+        locations: [...new Set([...kept.locations, ...job.locations])],
+        copies: [...(kept.copies ?? []), job.id],
+      });
     }
   }
   return out;
@@ -200,21 +209,28 @@ function oncePerRole<T>(items: T[], jobOf: (item: T) => LiveJob, merge: (item: T
 
 /** Newest first. `matches` pass every filter. `near` match the role but fail a filter. */
 export function filterJobs(jobs: LiveJob[], filter: LiveFilter, now: number) {
+  const ids = new Set<string>();
   const byRole = jobs
+    // Two names for one company would list its jobs twice.
+    .filter((j) => !ids.has(j.id) && ids.add(j.id))
     .filter((j) => titleMatches(j.title, filter.titles))
     .sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0));
   const cutoff = filter.days === null ? null : now - filter.days * 86_400_000;
-  // Typing "remote" as a place means the same as the remote switch.
-  const places = filter.locations.filter((l) => !/^remote$/i.test(l.trim()));
-  const remoteOnly = filter.remoteOnly || places.length < filter.locations.length;
+  // Remote jobs name a country more often than a city, so the remote switch replaces the places.
+  // Typing "remote" as a place adds remote jobs to the places instead.
+  const typed = filter.remoteOnly ? [] : filter.locations;
+  const places = typed.filter((l) => !/^remote$/i.test(l.trim()));
+  const orRemote = places.length < typed.length;
 
   const matches: LiveJob[] = [];
   const near: NearMiss[] = [];
   for (const job of byRole) {
     const why: Miss[] = [];
-    const placeOk =
-      (!remoteOnly || job.workplace === 'Remote') &&
-      (places.length === 0 || places.some((p) => placeMatches(job.locations, p)));
+    const placeOk = filter.remoteOnly
+      ? job.workplace === 'Remote'
+      : typed.length === 0 ||
+        (orRemote && job.workplace === 'Remote') ||
+        places.some((p) => placeMatches(job.locations, p));
     if (!placeOk) why.push('place');
     if (cutoff !== null && (job.postedAt === null || job.postedAt < cutoff)) why.push('date');
     if (filter.level !== 'any' && levelOf(job.title, filter.titles) !== filter.level) why.push('level');

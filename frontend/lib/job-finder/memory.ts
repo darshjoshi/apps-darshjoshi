@@ -53,11 +53,22 @@ export function setJobStatus(memory: Memory, job: LiveJob, status: JobStatus | n
   return { ...memory, jobs };
 }
 
+/** Every id that has a status, counting the other offices of a role shown as one job. */
+export const trackedIds = (memory: Memory): Set<string> =>
+  new Set(Object.values(memory.jobs).flatMap((t) => [t.job.id, ...(t.job.copies ?? [])]));
+
+/** True when this job, or the same role in another office, has a status. */
+export const isTracked = (job: LiveJob, tracked: Set<string>) =>
+  tracked.has(job.id) || (job.copies ?? []).some((id) => tracked.has(id));
+
 export function forgetSearch(memory: Memory, key: string): Memory {
   return { ...memory, searches: memory.searches.filter((s) => s.key !== key) };
 }
 
-/** Stores which roles were on each board. Call it once every company has answered. */
+/**
+ * Stores which roles were on each board. Call it once every company has answered.
+ * `now` is when the page was opened, so changing a filter later is still the same visit.
+ */
 export function recordVisit(
   memory: Memory,
   search: { key: string; query: string },
@@ -97,11 +108,17 @@ export function isNewJob(job: LiveJob, seen: SeenJobs): boolean {
 export function parseMemory(raw: string | null): Memory {
   try {
     const data = JSON.parse(raw ?? '') as Partial<Memory> | null;
+    const text = (...values: unknown[]) => values.every((v) => typeof v === 'string');
     const jobs = Object.entries(data?.jobs ?? {}).filter(
-      ([, t]) => ['saved', 'applied', 'hidden'].includes(t?.status) && Array.isArray(t.job?.locations) && t.job.title
+      ([, t]) =>
+        ['saved', 'applied', 'hidden'].includes(t?.status) &&
+        typeof t.at === 'number' &&
+        text(t.job?.id, t.job.company, t.job.title, t.job.url, t.job.workplace, t.job.salary) &&
+        Array.isArray(t.job.locations) &&
+        (t.job.postedAt === null || typeof t.job.postedAt === 'number')
     );
     const searches = (Array.isArray(data?.searches) ? data.searches : []).filter(
-      (s) => typeof s?.key === 'string' && typeof s.query === 'string' && s.seen && s.before
+      (s) => text(s?.key, s.query) && typeof s.visitedAt === 'number' && s.seen && s.before
     );
     return { jobs: Object.fromEntries(jobs), searches };
   } catch {

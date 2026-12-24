@@ -20,6 +20,8 @@ export interface LiveJob {
   salary: string;
   /** Epoch milliseconds, or null when the board gives no date. */
   postedAt: number | null;
+  /** Ids of the same role in other offices, when the list shows them as one. */
+  copies?: string[];
 }
 
 export interface Board {

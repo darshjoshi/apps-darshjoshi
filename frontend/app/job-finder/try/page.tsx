@@ -55,7 +55,7 @@ function JobFinderTryContent() {
       {search.title ? (
         <Results key={search.title} search={search} onChange={handleChange} />
       ) : (
-        <StartView search={search} onSearch={handleSearch} />
+        <StartView />
       )}
       {/* Someone with a remembered search has seen the intro. */}
       {offerWelcome && memory.searches.length === 0 && <WelcomePopup />}

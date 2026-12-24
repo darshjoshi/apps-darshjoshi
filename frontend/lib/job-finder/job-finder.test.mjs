@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { STARTER_COMPANIES, buildCompanyQuery, buildQueryPlan, companyList, countWords, liveTitles, localDate, parseSearch, serializeSearch, GOOGLE_WORD_LIMIT, PLATFORMS } from './queries.ts';
 import { PROVIDERS, boardCandidates, companyLabel, findCompany } from './liveJobs.ts';
 import { filterJobs, levelOf, placeMatches, titleMatches } from './matching.ts';
-import { EMPTY_MEMORY, baseline, isNewJob, parseMemory, recordVisit, setJobStatus } from './memory.ts';
+import { EMPTY_MEMORY, baseline, isNewJob, isTracked, parseMemory, recordVisit, setJobStatus, trackedIds } from './memory.ts';
 
 process.env.TZ = 'America/New_York';
 const evening = new Date('2026-12-24T21:00:00-05:00'); // already Dec 25 in UTC
@@ -90,6 +90,9 @@ test('level is read from the title, ignoring the words of the role', () => {
   assert.equal(levelOf('Associate Product Manager', pm), 'entry');
   assert.equal(levelOf('Software Engineer, Ads Manager', ['Software Engineer']), 'mid');
   assert.equal(levelOf('Software Engineer II', ['Software Engineer']), 'mid');
+  assert.equal(levelOf('Software Engineer I', ['Software Engineer']), 'entry');
+  assert.equal(levelOf('Senior Software Engineer I', ['Software Engineer']), 'senior');
+  assert.equal(levelOf('Associate Director, Product Manager', pm), 'senior');
 });
 
 test('places match whole words and common short forms', () => {
@@ -99,6 +102,9 @@ test('places match whole words and common short forms', () => {
   assert.ok(placeMatches(['Mountain View'], 'Bay Area'));
   assert.ok(!placeMatches(['Mountain View'], 'San Francisco'));
   assert.ok(!placeMatches(['Toronto, CA'], 'United States'));
+  assert.ok(!placeMatches(['Berlin, DE'], 'United States'));
+  assert.ok(!placeMatches(['Bangalore, IN'], 'US'));
+  assert.ok(placeMatches(['Chicago, IL'], 'usa'));
   assert.ok(!placeMatches(['Indiana'], 'India'));
 });
 
@@ -147,7 +153,13 @@ test('one role posted in several offices is shown once, and remote can be typed 
   const jobs = [job('ny'), job('sf', { locations: ['San Francisco'], postedAt: NOW - 2 * DAY }), job('r', { title: 'Staff Data Analyst', workplace: 'Remote' })];
   const { matches } = filterJobs(jobs, filter(), NOW);
   assert.deepEqual(matches.map((j) => [j.id, j.locations]), [['ny', ['New York', 'San Francisco']], ['r', ['New York']]]);
+  assert.deepEqual(matches[0].copies, ['sf']);
   assert.deepEqual(filterJobs(jobs, filter({ locations: ['remote'] }), NOW).matches.map((j) => j.id), ['r']);
+  const either = filterJobs(jobs, filter({ locations: ['San Francisco', 'remote'] }), NOW);
+  assert.deepEqual(either.matches.map((j) => j.id), ['r', 'sf'], 'a place or remote');
+  const remoteOnly = filterJobs(jobs, filter({ locations: ['Paris'], remoteOnly: true }), NOW);
+  assert.deepEqual(remoteOnly.matches.map((j) => j.id), ['r'], 'the remote switch replaces the place');
+  assert.equal(filterJobs([job('a'), job('a')], filter(), NOW).matches.length, 1, 'the same job listed twice is shown once');
 });
 
 test('lookup tells missing from failed, and names a pasted link', async (t) => {
@@ -176,6 +188,9 @@ test('new jobs are the ones that were not there on the last visit', () => {
   assert.deepEqual(fresh(memory, NOW + 2 * DAY), [], 'the next visit clears it');
   assert.equal(isNewJob(job('z', { company: 'Other' }), memory.searches[0].seen), false, 'a company added later has no new jobs');
 
+  const sameTab = visit(memory, ['a', 'b', 'c'], NOW + DAY);
+  assert.deepEqual(fresh(sameTab, NOW + DAY), ['c'], 'recording again in the same page view keeps the mark');
+
   const afterFailure = visit(memory, [], NOW + 2 * DAY, false);
   assert.deepEqual(afterFailure.searches[0].seen.acme, ['a', 'b', 'c'], 'a failed read keeps what was seen');
 });
@@ -184,7 +199,11 @@ test('saved jobs survive storage, and damaged storage is ignored', () => {
   const memory = setJobStatus(visit(EMPTY_MEMORY, ['a'], NOW), job('a'), 'saved', NOW);
   assert.deepEqual(parseMemory(JSON.stringify(memory)), memory);
   assert.deepEqual(setJobStatus(memory, job('a'), null, NOW).jobs, {});
-  assert.deepEqual(parseMemory('{"jobs":{"x":{"status":"odd"}},"searches":[{"key":1}]}'), EMPTY_MEMORY);
+  const hidden = trackedIds(setJobStatus(EMPTY_MEMORY, job('ny', { copies: ['sf'] }), 'hidden', NOW));
+  assert.ok(isTracked(job('sf'), hidden), 'hiding a role hides it in its other offices');
+  assert.ok(isTracked(job('la', { copies: ['ny'] }), hidden));
+  assert.ok(!isTracked(job('other'), hidden));
+  assert.deepEqual(parseMemory('{"jobs":{"x":{"status":"odd"},"y":{"status":"saved","at":1,"job":{"title":"T","locations":[]}}},"searches":[{"key":1}]}'), EMPTY_MEMORY);
   assert.deepEqual(parseMemory('not json'), EMPTY_MEMORY);
   assert.deepEqual(parseMemory(null), EMPTY_MEMORY);
 });

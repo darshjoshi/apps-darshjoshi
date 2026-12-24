@@ -2,8 +2,9 @@
 
 import { FormEvent, useState } from 'react';
 import { Search } from 'lucide-react';
-import { JobSearch, aliasesFor, tidyTitle } from '@/lib/job-finder/queries';
-import { HELP, INPUT, LABEL, PRIMARY } from './ui';
+import { usePostHog } from 'posthog-js/react';
+import { JobSearch, POPULAR_ROLES, aliasesFor, tidyTitle } from '@/lib/job-finder/queries';
+import { HELP, INPUT, LABEL, PRIMARY, SMALL } from './ui';
 
 interface SearchBarProps {
   search: JobSearch;
@@ -12,12 +13,12 @@ interface SearchBarProps {
 
 /** The two things everyone knows: what job, and where. Everything else is a filter below. */
 export function SearchBar({ search, onSearch }: SearchBarProps) {
+  const posthog = usePostHog();
   const [title, setTitle] = useState(search.title);
   const [location, setLocation] = useState(search.location);
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const wanted = tidyTitle(title);
+  const run = (typed: string) => {
+    const wanted = tidyTitle(typed);
     if (!wanted) return;
     const sameTitle = wanted.toLowerCase() === search.title.toLowerCase();
     const known = aliasesFor(wanted);
@@ -27,6 +28,10 @@ export function SearchBar({ search, onSearch }: SearchBarProps) {
       aliases: known.length > 0 ? known : sameTitle ? search.aliases : [],
       location: location.trim(),
     });
+  };
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    run(title);
   };
 
   return (
@@ -65,10 +70,32 @@ export function SearchBar({ search, onSearch }: SearchBarProps) {
         </button>
       </div>
       <p className={HELP}>
-        {search.title && search.aliases.length > 0
-          ? `Also searching: ${search.aliases.join(', ')}`
-          : 'Leave the location empty to search everywhere. Separate several places with commas.'}
+        {search.title && search.remoteOnly && search.location.trim()
+          ? 'Remote only is on, so the location is not used.'
+          : search.title && search.aliases.length > 0
+            ? `Also searching: ${search.aliases.join(', ')}`
+            : 'Leave the location empty to search everywhere. Separate several places with commas.'}
       </p>
+      {!search.title && (
+        <fieldset className="mt-4">
+          <legend className="text-xs font-mono font-bold mb-2">OR PICK A POPULAR ROLE</legend>
+          <div className="flex flex-wrap gap-2">
+            {POPULAR_ROLES.map((role) => (
+              <button
+                key={role.title}
+                type="button"
+                onClick={() => {
+                  posthog?.capture('popular_search_selected', { title: role.title, aliases: role.aliases });
+                  run(role.title);
+                }}
+                className={SMALL}
+              >
+                {role.title}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </form>
   );
 }

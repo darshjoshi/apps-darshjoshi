@@ -3,16 +3,15 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
-import { usePostHog } from 'posthog-js/react';
 import { filterJobs } from '@/lib/job-finder/matching';
-import { PastSearch, baseline, companyKey, forgetSearch, isNewJob } from '@/lib/job-finder/memory';
-import { JobSearch, MAX_COMPANIES, POPULAR_ROLES, companyList, getDateRange, parseSearch } from '@/lib/job-finder/queries';
+import { PastSearch, baseline, companyKey, forgetSearch, isNewJob, isTracked, trackedIds } from '@/lib/job-finder/memory';
+import { companyList, getDateRange, parseSearch } from '@/lib/job-finder/queries';
 import { useCompanies } from '@/lib/job-finder/useCompanies';
 import { updateMemory, useMemory } from '@/lib/job-finder/useMemory';
 import { JobList } from './JobList';
 import { JobRow } from './JobRow';
 import { liveFilter } from './Results';
-import { SECONDARY, SMALL, dayLabel, plural } from './ui';
+import { SECONDARY, dayLabel, plural } from './ui';
 
 const PATH = '/job-finder/try';
 /** Each remembered search reads its job boards again, so only the latest few are checked. */
@@ -20,14 +19,15 @@ const SHOWN_SEARCHES = 3;
 
 function PastSearchCard({ past, now }: { past: PastSearch; now: number }) {
   const search = useMemo(() => parseSearch(new URLSearchParams(past.query)), [past.query]);
-  const companies = useMemo(() => companyList(search.companies).slice(0, MAX_COMPANIES), [search.companies]);
+  const companies = useMemo(() => companyList(search.companies), [search.companies]);
   const answers = useCompanies(companies);
   const memory = useMemory();
 
   const done = companies.flatMap((c) => answers.get(companyKey(c)) ?? []);
   const loading = companies.length - done.length;
   const { matches } = filterJobs(done.flatMap((r) => r.boards.flatMap((b) => b.jobs)), liveFilter(search), now);
-  const open = matches.filter((j) => !memory.jobs[j.id]);
+  const tracked = trackedIds(memory);
+  const open = matches.filter((j) => !isTracked(j, tracked));
   const before = baseline(past, now);
   const fresh = before.at === null ? [] : open.filter((j) => isNewJob(j, before.ids));
   const since = dayLabel(before.at ?? past.visitedAt, now);
@@ -72,9 +72,8 @@ function PastSearchCard({ past, now }: { past: PastSearch; now: number }) {
   );
 }
 
-/** Shown before a search: what is new in earlier searches, and quick ways to start one. */
-export function StartView({ search, onSearch }: { search: JobSearch; onSearch: (search: JobSearch) => void }) {
-  const posthog = usePostHog();
+/** Shown before a search: what is new in earlier searches, and the jobs already sorted. */
+export function StartView() {
   const memory = useMemory();
   const [now] = useState(() => Date.now());
   const searches = memory.searches.slice(0, SHOWN_SEARCHES);
@@ -93,27 +92,6 @@ export function StartView({ search, onSearch }: { search: JobSearch; onSearch: (
           </ul>
         </section>
       )}
-
-      <section className="mb-12" aria-labelledby="popular">
-        <h2 id="popular" className="text-sm font-mono font-bold mb-3">
-          {searches.length > 0 ? 'START A NEW SEARCH' : 'OR START WITH A POPULAR ROLE'}
-        </h2>
-        <div className="flex flex-wrap gap-2">
-          {POPULAR_ROLES.map(({ title, aliases }) => (
-            <button
-              key={title}
-              onClick={() => {
-                posthog?.capture('popular_search_selected', { title, aliases });
-                onSearch({ ...search, title, aliases });
-              }}
-              className={SMALL}
-            >
-              {title}
-            </button>
-          ))}
-        </div>
-        <p className="text-xs text-gray-600 mt-3">Popular roles also search the other names companies use for the same job.</p>
-      </section>
 
       <section aria-label="Your jobs">
         <JobList now={now} />

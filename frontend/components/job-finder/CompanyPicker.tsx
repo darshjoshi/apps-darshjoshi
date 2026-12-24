@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { X } from 'lucide-react';
 import { SUGGESTED_COMPANIES } from '@/lib/job-finder/companies';
-import { CompanyResult, companyLabel } from '@/lib/job-finder/liveJobs';
+import { CompanyResult, PROVIDERS, companyLabel } from '@/lib/job-finder/liveJobs';
 import { MAX_COMPANIES, STARTER_COMPANIES, companyList } from '@/lib/job-finder/queries';
 import { loadCompanies } from '@/lib/job-finder/useCompanies';
 import { HELP, INPUT, LABEL, SECONDARY, SMALL, plural } from './ui';
@@ -30,7 +30,16 @@ function Coverage({ company, result }: { company: string; result: CompanyResult 
   const jobs = result.boards.reduce((n, b) => n + b.jobs.length, 0);
   return (
     <>
-      {plural(jobs, 'open job')}, shown live{!result.complete && ' (one job board did not answer)'}
+      {plural(jobs, 'open job')}, shown live from{' '}
+      {result.boards.map((b, i) => (
+        <span key={b.url}>
+          {i > 0 && ' and '}
+          <a href={b.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-black">
+            their {PROVIDERS[b.provider].label} board
+          </a>
+        </span>
+      ))}
+      {!result.complete && ' (one job board did not answer)'}
     </>
   );
 }
@@ -39,7 +48,7 @@ function Coverage({ company, result }: { company: string; result: CompanyResult 
 export function CompanyPicker({ companies, result, onChange }: CompanyPickerProps) {
   const [typed, setTyped] = useState('');
   const full = companies.length >= MAX_COMPANIES;
-  const add = (names: string) => onChange(companyList([...companies, names].join(',')).slice(0, MAX_COMPANIES));
+  const add = (names: string) => onChange(companyList([...companies, names].join(',')));
   const suggestions = [...STARTER_COMPANIES, ...SUGGESTED_COMPANIES].filter(
     (name) => !companies.some((c) => c.toLowerCase() === name.toLowerCase())
   );
@@ -74,7 +83,7 @@ export function CompanyPicker({ companies, result, onChange }: CompanyPickerProp
         <p className={HELP}>
           {full
             ? `That is the most we can check at once (${MAX_COMPANIES}). Remove one to add another.`
-            : 'Type a name, or paste a link to their Greenhouse, Lever or Ashby job board.'}
+            : 'Type a name, or paste a link to their Greenhouse, Lever or Ashby job board. Boards are matched by name, so check the link is the right company.'}
         </p>
       </form>
 

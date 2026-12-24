@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { usePostHog } from 'posthog-js/react';
 import { LiveJob, companyLabel } from '@/lib/job-finder/liveJobs';
 import { LiveFilter, Miss, filterJobs, titleMatches } from '@/lib/job-finder/matching';
-import { baseline, companyKey, isNewJob, recordVisit, searchKey } from '@/lib/job-finder/memory';
-import { JobSearch, MAX_COMPANIES, companyList, getDateRange, liveTitles, serializeSearch, splitList } from '@/lib/job-finder/queries';
+import { baseline, companyKey, isNewJob, isTracked, recordVisit, searchKey, trackedIds } from '@/lib/job-finder/memory';
+import { JobSearch, companyList, getDateRange, liveTitles, serializeSearch, splitList } from '@/lib/job-finder/queries';
 import { loadCompanies, useCompanies } from '@/lib/job-finder/useCompanies';
 import { updateMemory, useMemory } from '@/lib/job-finder/useMemory';
 import { Filters } from './Filters';
@@ -38,7 +38,7 @@ export function Results({ search, onChange }: ResultsProps) {
   const [onlyCompany, setOnlyCompany] = useState<string | null>(null);
   const [showNear, setShowNear] = useState(false);
 
-  const companies = useMemo(() => companyList(search.companies).slice(0, MAX_COMPANIES), [search.companies]);
+  const companies = useMemo(() => companyList(search.companies), [search.companies]);
   const answers = useCompanies(companies);
   const results = useMemo(() => companies.map((c) => answers.get(companyKey(c))), [companies, answers]);
   const done = useMemo(() => results.filter((r) => r !== undefined), [results]);
@@ -56,8 +56,8 @@ export function Results({ search, onChange }: ResultsProps) {
   useEffect(() => {
     if (loading > 0) return;
     const isRole = (job: LiveJob) => titleMatches(job.title, filter.titles);
-    updateMemory((m) => recordVisit(m, { key, query }, done, isRole, Date.now()));
-  }, [loading, done, key, query, filter.titles]);
+    updateMemory((m) => recordVisit(m, { key, query }, done, isRole, now));
+  }, [loading, done, key, query, filter.titles, now]);
 
   useEffect(() => {
     if (loading > 0) return;
@@ -74,18 +74,19 @@ export function Results({ search, onChange }: ResultsProps) {
   const before = past ? baseline(past, now) : null;
   const isNew = (job: LiveJob) => before !== null && before.at !== null && isNewJob(job, before.ids);
 
-  const review = matches.filter((j) => !memory.jobs[j.id]);
+  const tracked = useMemo(() => trackedIds(memory), [memory]);
+  const review = matches.filter((j) => !isTracked(j, tracked));
   const newCount = review.filter(isNew).length;
   const perCompany = companies
-    .map((c) => ({ company: c, count: review.filter((j) => j.company === c).length }))
+    .map((c) => ({ company: c, count: review.filter((j) => companyKey(j.company) === companyKey(c)).length }))
     .filter((c) => c.count > 0)
     .sort((a, b) => b.count - a.count);
   const only = perCompany.some((c) => c.company === onlyCompany) ? onlyCompany : null;
-  const shown = only ? review.filter((j) => j.company === only) : review;
+  const shown = only ? review.filter((j) => companyKey(j.company) === companyKey(only)) : review;
 
   const failed = done.filter((r) => !r.complete).map((r) => r.company);
   const missing = done.filter((r) => r.status === 'missing').map((r) => r.company);
-  const nearLeft = near.filter((n) => !memory.jobs[n.job.id]);
+  const nearLeft = near.filter((n) => !isTracked(n.job, tracked));
 
   const status =
     loading > 0

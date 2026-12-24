@@ -98,10 +98,12 @@ export const STARTER_COMPANIES = [
 /** Each company is a separate download in the visitor's browser. */
 export const MAX_COMPANIES = 15;
 
-/** The companies of a search: no repeats, whatever the capitals. */
+/** The companies of a search: no repeats, whatever the capitals, and no more than can be checked at once. */
 export function companyList(value: string): string[] {
   const seen = new Set<string>();
-  return splitList(value).filter((c) => !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()));
+  return splitList(value)
+    .filter((c) => !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()))
+    .slice(0, MAX_COMPANIES);
 }
 
 /**
