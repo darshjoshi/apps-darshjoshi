@@ -383,7 +383,7 @@ const options = [
 
 **Examples in Production:**
 - **ATS Boss** (`/ats-boss/try`) - ATS system selector uses custom UI
-- **Job Search X-Ray** (`/job-finder/try`) - Experience level and date range use button grids
+- **Job Search X-Ray** (`/job-finder/try`) - Date range uses a button grid, platforms use checkbox cards
 
 ## Current Applications
 
@@ -398,46 +398,22 @@ const options = [
   - Detailed scoring breakdown and recommendations
 
 ### App 2: Job Search X-Ray
-- **Route**: `/job-finder`
-- **Description**: Google search query generator for job hunting using X-Ray search techniques
-- **Features**:
-  - Generates 5-10 optimized Google search queries
-  - Targets ATS platforms (Greenhouse, Lever, Workday, Taleo, Jobvite)
-  - Custom button grids for experience level and date range selection
-  - Boolean logic combinations (AND, OR, exclusions)
-  - Location filtering with remote toggle
-  - Company-specific and skills-based queries
-  - Copy-to-clipboard and direct Google search links
-- **Frontend-Only**: No backend API needed, uses deterministic query generation
-- **Landing Page Pattern**: White paper (`/job-finder`) + Interactive tool (`/job-finder/try`)
+- **Route**: `/job-finder` (landing page) and `/job-finder/try` (tool)
+- **Purpose**: Help job seekers find fresh openings at the source: company hiring platforms
+- **Frontend-only**: no backend routes
 
-**Query Generation Logic:**
-The app generates multiple query variations based on user input:
-1. **Recent Multi-Platform** - Searches all selected ATS platforms
-2. **Skills-Focused** - Prioritizes user-specified skills (if provided)
-3. **Platform-Specific** - Individual queries for top 2 selected platforms
-4. **Location-Focused** - Emphasizes geographic preferences
-5. **Company-Specific** - Targets specific companies (if provided)
-6. **Ultra-Fresh** - Today-only postings
-7. **Broad Search** - No ATS filter for maximum coverage
-8. **Remote-First** - Remote opportunities alternative
+**Code:**
+- `lib/job-finder/queries.ts` - URL state, Google query building and ranking (pure functions)
+- `lib/job-finder/liveJobs.ts` - Reads and filters public Greenhouse, Lever and Ashby job boards
+- `lib/job-finder/job-finder.test.mjs` - Tests for both, run with `npm test` (Node 22.18+)
+- `components/job-finder/` - Form, results, live openings, welcome popup
 
-**Experience Level Auto-Exclusions:**
-- Entry/Junior → Excludes: Senior, Lead, Staff, Principal, Director
-- Mid Level → Excludes: Junior, Entry, Director, VP
-- Senior/Lead → No auto-exclusions
-- Staff/Principal → No auto-exclusions
-
-**Example Generated Query:**
-```
-(site:greenhouse.io OR site:boards.greenhouse.io) "AI Engineer" -"Senior" -"Lead" -"Staff" -"Principal" -"Director" after:2026-01-20
-```
-
-This pattern demonstrates:
-- Platform URL targeting with `site:` operator
-- Exact phrase matching with quotes
-- Exclusion filters with `-` operator
-- Date filtering with `after:` operator
+**Rules worth knowing:**
+- The URL decides what is on screen: a `title` shows results, `title` plus `edit` shows the filled-in form.
+- Google drops everything after 32 words without warning. Build queries through `buildQueryPlan`, which trims optional terms and reports them.
+- Use `localDate` for `after:` dates. `toISOString()` gives the UTC date, which is tomorrow during US evenings.
+- No minus keywords or experience level filter. They were removed because they did not work reliably in Google.
+- Live jobs are fetched by the visitor's browser. Boards are guessed from the company name, or taken from a pasted board link.
 
 ## App Development Best Practices
 
@@ -874,7 +850,7 @@ frontend/
 │   │   ├── layout.tsx                # App-specific metadata
 │   │   ├── page.tsx                  # Landing page (white paper)
 │   │   └── try/
-│   │       └── page.tsx              # Interactive tool page (no API calls)
+│   │       └── page.tsx              # Interactive tool page (public job board APIs only)
 │   └── api/
 │       └── og/
 │           └── route.tsx             # Dynamic OG image generator
@@ -930,7 +906,7 @@ backend/
 
 - **Adding selection UI (dropdowns, pickers, etc.)**:
   - **CRITICAL**: Use custom button grids or checkbox cards
-  - Reference: `/job-finder/try/page.tsx` (experience level, date range)
+  - Reference: `/job-finder/try/page.tsx` (date range, platforms)
   - Reference: `/ats-boss/try/page.tsx` (ATS system selector)
   - NEVER use native `<select>` elements
 
