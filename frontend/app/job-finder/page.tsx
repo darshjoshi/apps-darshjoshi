@@ -75,8 +75,9 @@ export default function JobFinderLanding() {
             search.
           </p>
           <p>
-            This tool does that part for you. Enter a role and see open jobs read live from the companies you pick, in one
-            list. For every other company, you get one strong Google search plus a few alternatives.
+            This tool does that part for you. Enter a role and see open jobs in one list: read live from the companies you
+            pick, plus jobs from other employers through Adzuna. For the rest, you get one strong Google search and a few
+            alternatives.
           </p>
         </div>
       </section>
@@ -116,11 +117,12 @@ export default function JobFinderLanding() {
           </p>
           <p>
             You can save a job, mark it as applied or hide it. The tool also remembers your searches and marks the
-            jobs that are new since your last visit. All of this stays in your browser, with no account.
+            jobs that are new since your last visit. Your lists stay in your browser, with no account.
           </p>
           <p>
-            Companies on other systems, such as Workday, can&apos;t be listed this way. The Google searches still cover
-            them.
+            Most hospitals, schools, shops and other large employers use systems that can&apos;t be read this way. Our
+            server asks Adzuna, a job search engine, for jobs with your title in your place. Those jobs carry an Adzuna
+            label, and their links go through Adzuna. Only your title, place, date and remote choice are sent.
           </p>
         </div>
       </section>

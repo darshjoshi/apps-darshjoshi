@@ -400,7 +400,7 @@ const options = [
 ### App 2: Job Search X-Ray
 - **Route**: `/job-finder` (landing page) and `/job-finder/try` (tool)
 - **Purpose**: Help job seekers find fresh openings at the source: company hiring platforms
-- **Frontend-only**: no backend routes
+- **Backend**: one route, `GET /api/job-finder/jobs`, for jobs from employers the browser cannot read
 
 **Code:**
 - `lib/job-finder/queries.ts` - URL state, popular roles, Google query building (pure functions)
@@ -410,6 +410,8 @@ const options = [
 - `lib/job-finder/matching.ts` - Decides which live jobs fit a search: title, place, level, date (pure functions)
 - `lib/job-finder/memory.ts` - Saved, applied and hidden jobs, and past searches (pure functions). `useMemory.ts` keeps it in localStorage
 - `lib/job-finder/useCompanies.ts` - One shared cache of job boards for the whole page
+- `lib/job-finder/feed.ts` - Merges the Adzuna jobs from our server into the list (pure functions). `useFeed.ts` loads them
+- `backend/app/services/job_feed.py` - Asks Adzuna, with a cache and daily limit. Tests: `python -m unittest discover tests` in `backend/`
 - `lib/job-finder/job-finder.test.mjs` - Tests, run with `npm test` (Node 22.18+)
 - `benchmark/` - `npm run benchmark` measures whether searches return enough jobs and the right jobs. See its README
 - `components/job-finder/` - Search bar, filters, company picker, job list, start view, Google searches, welcome popup
@@ -424,6 +426,9 @@ const options = [
 - SmartRecruiters sends 100 jobs a page, newest first. We read at most 1,000 per company and say so in the company picker.
 - A search with no `companies` in the link uses `startersFor(title)`. A starting set nobody changed follows the title and stays out of the link.
 - Run `npm run benchmark` after any change to `matching.ts`, to popular roles or to the starter companies. Its labels were made by hand and must not be changed to make a number pass.
+- The Adzuna list needs `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` on the backend. Without them the tool works as before, with company boards only.
+- Adzuna's terms: every job keeps the linked Adzuna label (at least 116 by 23 pixels) and Adzuna's own link, vacancy totals are never shown, and nothing goes behind a login. Its pay estimates are left out.
+- The free plan is about 2,500 requests a month, so `ADZUNA_DAILY_LIMIT` is 80. Do not add requests per search without checking that.
 - A job is "new" when its company was read on the last visit and the job was not there. A reload within 30 minutes is the same visit.
 
 ## App Development Best Practices
@@ -857,7 +862,7 @@ frontend/
 │   │   ├── page.tsx                  # Landing page (white paper)
 │   │   └── try/
 │   │       └── page.tsx              # Interactive tool page
-│   ├── job-finder/                   # Frontend-only app example
+│   ├── job-finder/                   # Mostly runs in the browser, with one backend route
 │   │   ├── layout.tsx                # App-specific metadata
 │   │   ├── page.tsx                  # Landing page (white paper)
 │   │   └── try/

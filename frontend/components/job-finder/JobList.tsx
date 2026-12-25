@@ -6,7 +6,7 @@ import { LiveJob } from '@/lib/job-finder/liveJobs';
 import { JobStatus, setJobStatus } from '@/lib/job-finder/memory';
 import { updateMemory, useMemory } from '@/lib/job-finder/useMemory';
 import { JobRow } from './JobRow';
-import { SECONDARY, SMALL, choice } from './ui';
+import { SECONDARY, SMALL, choice, dayLabel } from './ui';
 
 type Tab = 'review' | JobStatus;
 
@@ -101,6 +101,11 @@ export function JobList({ now, review }: JobListProps) {
               job={job}
               now={now}
               isNew={tab === 'review' && review!.isNew(job)}
+              note={
+                job.source && memory.jobs[job.id]
+                  ? `Kept since ${dayLabel(memory.jobs[job.id].at, now)}. Open it to check that the job is still there.`
+                  : undefined
+              }
               onOpen={() => posthog?.capture('live_job_opened', { provider: job.id.split('-')[0], tab })}
             >
               {ACTIONS[tab].map((action) => (

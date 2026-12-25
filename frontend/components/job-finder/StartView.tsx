@@ -56,7 +56,7 @@ function PastSearchCard({ past, now }: { past: PastSearch; now: number }) {
           ? 'Checking for new jobs...'
           : fresh.length > 0
             ? `${fresh.length} new since ${since}`
-            : `Nothing new since ${since}`}
+            : `Nothing new at your companies since ${since}`}
       </p>
       {fresh.length > 0 && (
         <ul className="space-y-2 mt-3">
@@ -66,7 +66,7 @@ function PastSearchCard({ past, now }: { past: PastSearch; now: number }) {
         </ul>
       )}
       <Link href={`${PATH}?${past.query}`} className={`inline-block mt-4 ${SECONDARY}`}>
-        {loading > 0 ? 'OPEN' : `SEE ALL ${plural(open.length, 'JOB', 'JOBS')}`}
+        SEE ALL JOBS
       </Link>
     </li>
   );

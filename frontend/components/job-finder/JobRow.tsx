@@ -16,6 +16,21 @@ interface JobRowProps {
   children?: ReactNode;
 }
 
+/** Adzuna's terms ask for its name, linked and at least 116 by 23 pixels, on every job it supplies. */
+function AdzunaLabel() {
+  return (
+    <a
+      href="https://www.adzuna.com"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center justify-center ml-auto min-w-[116px] min-h-[24px] font-mono font-bold text-xl leading-none tracking-[0.3em] text-gray-600 hover:text-black"
+    >
+      Adzuna
+      <span className="sr-only">, the source of this job (opens in a new tab)</span>
+    </a>
+  );
+}
+
 export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobRowProps) {
   const places = job.locations.slice(0, 2).join(' / ') || 'No location given';
   const more = job.locations.length > 2 ? ` +${job.locations.length - 2} more` : '';
@@ -46,7 +61,12 @@ export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobR
         <ExternalLink className="w-4 h-4 shrink-0 mt-1" aria-hidden />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
-      {children && <div className="flex flex-wrap gap-2 mt-3">{children}</div>}
+      {(children || job.source) && (
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {children}
+          {job.source === 'adzuna' && <AdzunaLabel />}
+        </div>
+      )}
     </li>
   );
 }

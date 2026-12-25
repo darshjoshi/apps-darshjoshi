@@ -9,6 +9,10 @@ const SPELLINGS: [RegExp, string][] = [
   [/\bjr\b\.?/g, 'junior'],
   [/\bmgr\b\.?/g, 'manager'],
   [/\bsolutions\b/g, 'solution'],
+  // Head Start is a preschool program, a trauma center has a level, and a school grade is not a job level.
+  [/\bhead start\b/g, 'headstart'],
+  [/\blevel (?:i{1,3}|iv|[1-4]) trauma\b/g, 'trauma'],
+  [/\bgrades? \d+(?=.*\bteacher)|(?<=\bteacher\b.*)\bgrades? \d+/g, 'grade'],
   // A case manager looks after patients and runs no team, so "RN Case Manager" is still a nurse.
   [/\b(case|care) manager/g, '$1manager'],
 ];

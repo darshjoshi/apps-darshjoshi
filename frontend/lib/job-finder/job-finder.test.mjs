@@ -4,6 +4,7 @@ import { buildCompanyQuery, buildLargeEmployerQuery, buildQueryPlan, companiesFo
 import { COMPANY_BOARDS, SUGGESTED_COMPANIES, TECH_STARTERS, startersFor } from './companies.ts';
 import { PROVIDERS, boardCandidates, companyLabel, findCompany } from './liveJobs.ts';
 import { filterJobs, levelOf, placeMatches, titleMatches } from './matching.ts';
+import { addFeed, feedParams, joinStates, parseFeed, placesLeftOut } from './feed.ts';
 import { EMPTY_MEMORY, baseline, isNewJob, isTracked, parseMemory, recordVisit, setJobStatus, trackedIds } from './memory.ts';
 
 process.env.TZ = 'America/New_York';
@@ -302,4 +303,69 @@ test('saved jobs survive storage, and damaged storage is ignored', () => {
   assert.deepEqual(parseMemory('{"jobs":{"x":{"status":"odd"},"y":{"status":"saved","at":1,"job":{"title":"T","locations":[]}}},"searches":[{"key":1}]}'), EMPTY_MEMORY);
   assert.deepEqual(parseMemory('not json'), EMPTY_MEMORY);
   assert.deepEqual(parseMemory(null), EMPTY_MEMORY);
+});
+
+// ---------------------------------------------------------------- Wider feed
+
+const feedFilter = (over = {}) => ({ titles: ['Registered Nurse', 'RN'], locations: ['California'], remoteOnly: false, days: 30, level: 'any', ...over });
+const FEED_NOW = Date.parse('2026-12-25T00:00:00Z');
+const feedJob = (id, over = {}) => ({
+  id: `adzuna-${id}`, company: 'Sutter Health', title: 'Registered Nurse', url: 'https://www.adzuna.com/x', locations: ['San Jose, CA'],
+  workplace: '', salary: '', postedAt: FEED_NOW - 86_400_000, source: 'adzuna', ...over,
+});
+
+test('the feed is asked for the title, one other name and up to two places', () => {
+  assert.equal(feedParams(feedFilter({ titles: ['Registered Nurse', 'RN', 'Nurse'] })).toString(), 'title=Registered+Nurse&title=RN&place=California&days=30');
+  assert.deepEqual(joinStates(['Austin', 'TX', 'Ohio', 'CA', 'Dallas']), ['Austin, TX', 'Ohio', 'CA', 'Dallas']);
+  assert.deepEqual(joinStates(['Billings', 'Montana', 'Washington', 'DC', 'California', 'Texas']), ['Billings, Montana', 'Washington, DC', 'California', 'Texas']);
+  assert.deepEqual(placesLeftOut(feedFilter({ locations: ['Austin', 'TX', 'Ohio', 'Utah'] })), ['Utah']);
+  assert.equal(feedParams(feedFilter({ locations: ['remote'], days: null })).toString(), 'title=Registered+Nurse&title=RN&remote=true');
+});
+
+test('changing the level does not use up another feed request', () => {
+  assert.equal(feedParams(feedFilter({ level: 'senior' })).toString(), feedParams(feedFilter()).toString());
+});
+
+test('feed jobs pass the same title, date and level rules, and keep suburbs of the place', () => {
+  const jobs = [
+    feedJob(1, { locations: ['Milpitas, Santa Clara County'] }),
+    feedJob(2, { title: 'Nurse Recruiter' }),
+    feedJob(3, { title: 'Senior RN', postedAt: FEED_NOW - 40 * 86_400_000 }),
+  ];
+  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['adzuna-1']);
+});
+
+test("a company's own link wins over the same role in the feed", () => {
+  const own = [{ ...feedJob(0), id: 'greenhouse-1', company: 'sutter health', source: undefined, postedAt: FEED_NOW - 5 * 86_400_000 }];
+  const found = addFeed(own, [feedJob(1, { company: 'Sutter Health, Inc.' }), feedJob(2, { title: 'RN - ICU' })], feedFilter(), FEED_NOW).matches;
+  assert.deepEqual(found.map((j) => j.id), ['adzuna-2', 'greenhouse-1']);
+});
+
+test('remote searches keep only feed jobs that say remote', () => {
+  const jobs = [feedJob(1), feedJob(2, { title: 'Registered Nurse, Remote', workplace: 'Remote' })];
+  for (const over of [{ remoteOnly: true }, { locations: ['Remote'] }]) {
+    assert.deepEqual(addFeed([], jobs, feedFilter(over), FEED_NOW).matches.map((j) => j.id), ['adzuna-2']);
+  }
+});
+
+test('a damaged feed answer is an error, and feed jobs are never marked new', () => {
+  for (const bad of [null, 'x', {}, { status: 'ok' }, { status: 'fine', jobs: [] }]) assert.equal(parseFeed(bad).status, 'error');
+  assert.equal(isNewJob(feedJob(1), { 'sutter health': [] }), false);
+});
+
+test('the same role in two cities stays two feed jobs, each with its own link', () => {
+  const jobs = [feedJob(1), feedJob(2, { locations: ['Fresno, CA'] }), feedJob(3), feedJob(4, { company: 'Employer not named' }), feedJob(5, { company: 'Employer not named' })];
+  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['adzuna-1', 'adzuna-2', 'adzuna-4', 'adzuna-5']);
+});
+
+test('feed jobs of another level are offered as near misses', () => {
+  const { matches, near } = addFeed([], [feedJob(1, { title: 'Senior Registered Nurse' })], feedFilter({ level: 'entry' }), FEED_NOW);
+  assert.deepEqual([matches.length, near[0].why], [0, ['level']]);
+});
+
+test('school grades, Head Start and trauma centers do not change the job', () => {
+  assert.ok(titleMatches('Head Start Teacher', ['Teacher']));
+  assert.equal(titleMatches('Head Teacher', ['Teacher']), false);
+  for (const title of ['Grade 3 Teacher', 'Teacher - Grade 1']) assert.equal(levelOf(title, ['Teacher']), 'mid');
+  assert.equal(levelOf('Registered Nurse - Level I Trauma', ['Registered Nurse']), 'mid');
 });

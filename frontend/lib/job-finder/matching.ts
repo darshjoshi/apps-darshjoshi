@@ -194,6 +194,10 @@ const STATE_CODES: Record<string, string> = {
 
 const CODES = new Set([...Object.values(STATE_CODES), 'DC']);
 
+/** True for "TX" and "tx", so "Austin, TX" can be told from a list of two places. */
+export const isStateCode = (value: string) => CODES.has(value.trim().toUpperCase());
+export const isStateName = (value: string) => value.trim().toLowerCase() in STATE_CODES;
+
 const CANADA_CITIES =
   / (toronto|montreal|ottawa|calgary|edmonton|winnipeg|vancouver|mississauga|quebec|halifax|markham|kitchener|saskatoon) /;
 const CANADA_REGIONS = / (canada|ontario|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick) /;
@@ -238,13 +242,18 @@ export function placeMatches(jobLocations: string[], wanted: string): boolean {
 
 // ------------------------------------------------------------------- Filter
 
-/** A company often posts one role once per office. Shows it once, with every office listed. */
+/**
+ * A company often posts one role once per office. Shows it once, with every office listed.
+ * Each feed job has a link of its own, so those are only joined within one place, and never without an employer.
+ */
+const NO_EMPLOYER = 'Employer not named';
 function oncePerRole<T>(items: T[], jobOf: (item: T) => LiveJob, merge: (item: T, job: LiveJob) => T): T[] {
   const first = new Map<string, number>();
   const out: T[] = [];
   for (const item of items) {
     const job = jobOf(item);
-    const key = `${job.company}|${job.title}`.toLowerCase();
+    const own = job.source ? `|${job.company === NO_EMPLOYER ? job.id : job.locations.join()}` : '';
+    const key = `${job.company}|${job.title}${own}`.toLowerCase();
     const at = first.get(key);
     if (at === undefined) {
       first.set(key, out.push(item) - 1);

@@ -24,6 +24,8 @@ export interface LiveJob {
   postedAt: number | null;
   /** Ids of the same role in other offices, when the list shows them as one. */
   copies?: string[];
+  /** Set when the job comes from our server's feed. Adzuna must be named next to each of its jobs. */
+  source?: 'adzuna';
 }
 
 export interface Board {
