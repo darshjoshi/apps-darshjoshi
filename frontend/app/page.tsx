@@ -21,7 +21,7 @@ const apps: App[] = [
   {
     id: 'job-finder',
     name: 'Job Search X-Ray',
-    description: 'Generate powerful Google search queries to find jobs directly on ATS platforms before they hit job boards.',
+    description: 'See live openings at your target companies, and search every major hiring platform through Google.',
     href: '/job-finder',
     status: 'active',
   },
