@@ -11,6 +11,7 @@ import { updateMemory, useMemory } from '@/lib/job-finder/useMemory';
 import { Filters } from './Filters';
 import { GoogleSearches } from './GoogleSearches';
 import { JobList } from './JobList';
+import { FewResults } from './FewResults';
 import { JobRow } from './JobRow';
 import { SMALL, choice, dayLabel, plural } from './ui';
 
@@ -25,6 +26,9 @@ export function liveFilter(search: JobSearch): LiveFilter {
     level: search.level,
   };
 }
+
+/** With fewer jobs than this, other ways to find some come right after the list. */
+const FEW_JOBS = 5;
 
 interface ResultsProps {
   search: JobSearch;
@@ -86,6 +90,7 @@ export function Results({ search, onChange }: ResultsProps) {
 
   const failed = done.filter((r) => !r.complete).map((r) => r.company);
   const missing = done.filter((r) => r.status === 'missing').map((r) => r.company);
+  const cut = done.filter((r) => r.boards.some((b) => b.total)).map((r) => r.company);
   const nearLeft = near.filter((n) => !isTracked(n.job, tracked));
 
   const status =
@@ -120,6 +125,13 @@ export function Results({ search, onChange }: ResultsProps) {
             <button onClick={() => loadCompanies(failed)} className="underline font-bold hover:text-gray-500">
               Try again
             </button>
+          </p>
+        )}
+
+        {cut.length > 0 && (
+          <p className="text-xs text-gray-600 mb-4 break-words">
+            {cut.map(companyLabel).join(', ')} {cut.length === 1 ? 'has' : 'have'} more jobs than we can read here, so you
+            see the newest 1,000 of {cut.length === 1 ? 'it' : 'each'}.
           </p>
         )}
 
@@ -161,6 +173,15 @@ export function Results({ search, onChange }: ResultsProps) {
             ),
           }}
         />
+
+        {loading === 0 && matches.length < FEW_JOBS && (
+          <FewResults
+            search={search}
+            now={now}
+            older={nearLeft.filter((n) => n.why.join() === 'date').length}
+            onChange={onChange}
+          />
+        )}
 
         {nearLeft.length > 0 && (
           <div className="mt-6">

@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { Search } from 'lucide-react';
 import { usePostHog } from 'posthog-js/react';
-import { JobSearch, POPULAR_ROLES, aliasesFor, tidyTitle } from '@/lib/job-finder/queries';
+import { JobSearch, POPULAR_ROLES, aliasesFor, companiesFor, tidyTitle } from '@/lib/job-finder/queries';
 import { HELP, INPUT, LABEL, PRIMARY, SMALL } from './ui';
 
 interface SearchBarProps {
@@ -27,6 +27,7 @@ export function SearchBar({ search, onSearch }: SearchBarProps) {
       title: wanted,
       aliases: known.length > 0 ? known : sameTitle ? search.aliases : [],
       location: location.trim(),
+      companies: companiesFor(wanted, search.companies),
     });
   };
   const handleSubmit = (e: FormEvent) => {

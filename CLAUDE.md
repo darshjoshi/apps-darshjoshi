@@ -403,8 +403,10 @@ const options = [
 - **Frontend-only**: no backend routes
 
 **Code:**
-- `lib/job-finder/queries.ts` - URL state, popular roles, starter companies, Google query building (pure functions)
-- `lib/job-finder/liveJobs.ts` - Reads public Greenhouse, Lever and Ashby job boards
+- `lib/job-finder/queries.ts` - URL state, popular roles, Google query building (pure functions)
+- `lib/job-finder/companies.ts` - Checked company names and their board addresses, and the starting companies for each kind of job
+- `lib/job-finder/titles.ts` - Plurals, typos, short forms and spellings of job titles (pure functions)
+- `lib/job-finder/liveJobs.ts` - Reads public Greenhouse, Lever, Ashby, SmartRecruiters and Workable job boards
 - `lib/job-finder/matching.ts` - Decides which live jobs fit a search: title, place, level, date (pure functions)
 - `lib/job-finder/memory.ts` - Saved, applied and hidden jobs, and past searches (pure functions). `useMemory.ts` keeps it in localStorage
 - `lib/job-finder/useCompanies.ts` - One shared cache of job boards for the whole page
@@ -417,7 +419,10 @@ const options = [
 - Google drops everything after 32 words without warning. Build queries through `buildQueryPlan`, which trims optional terms and reports them.
 - Use `localDate` for `after:` dates. `toISOString()` gives the UTC date, which is tomorrow during US evenings.
 - No minus keywords in Google. The level filter applies to live jobs only, where it is read from the job title.
-- Live jobs are fetched by the visitor's browser. Boards are guessed from the company name, or taken from a pasted board link.
+- Live jobs are fetched by the visitor's browser. A board comes from a pasted link, then from `companies.ts`, then from a guess on the company name.
+- Never guess Workable addresses: it blocks visitors for a while after requests for accounts that do not exist.
+- SmartRecruiters sends 100 jobs a page, newest first. We read at most 1,000 per company and say so in the company picker.
+- A search with no `companies` in the link uses `startersFor(title)`. A starting set nobody changed follows the title and stays out of the link.
 - Run `npm run benchmark` after any change to `matching.ts`, to popular roles or to the starter companies. Its labels were made by hand and must not be changed to make a number pass.
 - A job is "new" when its company was read on the last visit and the job was not there. A reload within 30 minutes is the same visit.
 

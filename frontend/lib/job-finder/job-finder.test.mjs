@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STARTER_COMPANIES, buildCompanyQuery, buildQueryPlan, companyList, countWords, liveTitles, localDate, parseSearch, serializeSearch, GOOGLE_WORD_LIMIT, PLATFORMS } from './queries.ts';
+import { buildCompanyQuery, buildLargeEmployerQuery, buildQueryPlan, companiesFor, companyList, countWords, liveTitles, localDate, parseSearch, serializeSearch, tidyTitle, GOOGLE_WORD_LIMIT, PLATFORMS, POPULAR_ROLES } from './queries.ts';
+import { COMPANY_BOARDS, SUGGESTED_COMPANIES, TECH_STARTERS, startersFor } from './companies.ts';
 import { PROVIDERS, boardCandidates, companyLabel, findCompany } from './liveJobs.ts';
 import { filterJobs, levelOf, placeMatches, titleMatches } from './matching.ts';
 import { EMPTY_MEMORY, baseline, isNewJob, isTracked, parseMemory, recordVisit, setJobStatus, trackedIds } from './memory.ts';
@@ -57,16 +58,59 @@ test('URL state survives a round trip and ignores unknown platforms', () => {
   const s = search({ platforms: [], companies: '', location: 'Berlin', remoteOnly: true, dateRange: 'week', level: 'senior' });
   assert.deepEqual(parseSearch(new URLSearchParams(serializeSearch(s))), s);
   assert.deepEqual(parseSearch(new URLSearchParams('title=x&platforms=foo,constructor,lever')).platforms, ['lever']);
-  assert.deepEqual(companyList(search().companies), STARTER_COMPANIES, 'a link without companies gets the starter set');
+  assert.deepEqual(companyList(search().companies), startersFor('Data Analyst'), 'a link without companies gets the starter set');
   assert.deepEqual(companyList('Stripe, stripe , OpenAI'), ['Stripe', 'OpenAI']);
   assert.ok(liveTitles({ title: 'software engineer', aliases: [] }).includes('Backend Engineer'));
 });
 
+test('starting companies follow the title until the visitor picks their own', () => {
+  assert.deepEqual(startersFor('Software Engineer'), TECH_STARTERS);
+  assert.deepEqual(startersFor('Server Engineer'), TECH_STARTERS);
+  assert.ok(startersFor('Teacher').includes('City of New York'), 'unknown titles get large mixed employers');
+  assert.ok(startersFor('ICU Nurse').includes('Henry Ford Health'));
+  assert.ok(startersFor('Project Manager').includes('AECOM'));
+  assert.equal(companiesFor('Registered Nurse', TECH_STARTERS.join(', ')), startersFor('Registered Nurse').join(', '));
+  assert.equal(companiesFor('Registered Nurse', 'Stripe, Figma'), 'Stripe, Figma');
+  assert.equal(companiesFor('Registered Nurse', ''), '', 'no companies is a choice too');
+  assert.ok(!serializeSearch(search()).includes('companies'), 'a set nobody chose stays out of the link');
+  assert.match(serializeSearch(search({ companies: '' })), /companies=/);
+  for (const { title } of POPULAR_ROLES) assert.ok(companyList(startersFor(title).join(',')).length >= 8);
+});
+
+const flat = (company) => boardCandidates(company).map((group) => group.map((c) => `${c.provider}:${c.slug}`));
+
 test('company names and pasted links become board addresses', () => {
-  assert.deepEqual(boardCandidates('Scale AI, Inc.'.replace(',', '')).slugs, ['scaleai', 'scale-ai']);
-  assert.deepEqual(boardCandidates('https://jobs.lever.co/palantir/abc'), { providers: ['lever'], slugs: ['palantir'] });
-  assert.deepEqual(boardCandidates('job-boards.greenhouse.io/robinhood').providers, ['greenhouse']);
-  assert.deepEqual(boardCandidates('jobs.ashbyhq.com/OpenAI'), { providers: ['ashby'], slugs: ['OpenAI'] });
+  assert.deepEqual(flat('Scale AI Inc.'), [
+    ['greenhouse:scaleai', 'lever:scaleai', 'ashby:scaleai'],
+    ['greenhouse:scale-ai', 'lever:scale-ai', 'ashby:scale-ai'],
+    ['smartrecruiters:scaleai'],
+  ]);
+  assert.deepEqual(flat('https://jobs.lever.co/palantir/abc'), [['lever:palantir']]);
+  assert.deepEqual(flat('job-boards.greenhouse.io/robinhood'), [['greenhouse:robinhood']]);
+  assert.deepEqual(flat('jobs.ashbyhq.com/OpenAI'), [['ashby:OpenAI']]);
+  assert.deepEqual(flat('https://jobs.smartrecruiters.com/AECOM2/123'), [['smartrecruiters:AECOM2']]);
+  assert.deepEqual(flat('https://apply.workable.com/advisacare-2/'), [['workable:advisacare-2']]);
+  assert.deepEqual(flat('henry ford health'), [['smartrecruiters:HenryFordHealth1']], 'a known board is not guessed');
+  assert.deepEqual(flat('Domino’s'), [['smartrecruiters:Dominos']]);
+  assert.deepEqual(flat('https://apply.workable.com/j/C6C2CF8E6C'), [], 'a single job does not name its company');
+  assert.ok(!flat('Some Unknown Clinic').flat().some((c) => c.startsWith('workable')), 'Workable blocks guessing');
+  for (const name of [...COMPANY_BOARDS.keys(), ...SUGGESTED_COMPANIES]) assert.ok(!name.includes(','), name);
+});
+
+test('titles are understood the way people type them', () => {
+  const typed = {
+    'Sofware Enginer': 'Software Engineer', 'software engineers': 'Software Engineer', 'data analytics': 'Data Analyst',
+    'project management': 'Project Manager', RN: 'Registered Nurse', csm: 'Customer Success Manager', nurses: 'nurse',
+    'Chef de projet': 'Chef de projet', 'eLearning Developer': 'eLearning Developer', 'Director, Analytics': 'Director, Analytics',
+    'Head of Engineering': 'Head of Engineering', 'Computer Science': 'Computer Science',
+    'Produce Manager': 'Produce Manager', Sales: 'Sales', 'Operations Manager': 'Operations Manager', '  ': '',
+  };
+  for (const [from, to] of Object.entries(typed)) assert.equal(tidyTitle(from), to);
+  assert.ok(titleMatches('Sr. Back-End Engineer', ['Senior Backend Engineer']));
+  assert.ok(titleMatches('Registered Nurses - ICU', ['Registered Nurse']));
+  assert.ok(titleMatches('RN, Emergency', liveTitles({ title: 'Registered Nurse', aliases: [] })));
+  assert.ok(titleMatches('RN Case Manager', ['RN']) && !titleMatches('RN Manager', ['RN']));
+  assert.ok(titleMatches('UI/UX Designer', ['UX Designer']));
 });
 
 test('a title matches as a phrase, and the person running the team is a different job', () => {
@@ -106,6 +150,20 @@ test('places match whole words and common short forms', () => {
   assert.ok(!placeMatches(['Bangalore, IN'], 'US'));
   assert.ok(placeMatches(['Chicago, IL'], 'usa'));
   assert.ok(!placeMatches(['Indiana'], 'India'));
+  assert.ok(placeMatches(['Houston, TX'], 'Texas'));
+  const found = { 'Hawthorne, CA': 'California', 'Indianapolis, IN': 'Indiana', 'Somerville, MA': 'Massachusetts', 'Peoria, IL 61602': 'Illinois', 'Vancouver, WA': 'Washington', 'Ottawa, IL': 'Illinois', 'Augusta, GA, United States': 'Georgia' };
+  for (const [text, state] of Object.entries(found)) {
+    assert.ok(placeMatches([text], state), text);
+    assert.ok(placeMatches([text], 'United States'), text);
+    assert.ok(!placeMatches([text], 'Canada'), text);
+  }
+  assert.ok(!placeMatches(['Perth, WA, Australia'], 'Washington'));
+  for (const text of ['Toronto, CA', 'Montréal, Qc', 'Ottawa, ON', 'Hamilton, Ontario']) assert.ok(placeMatches([text], 'Canada'), text);
+  for (const text of ['Eindhoven, NB, Netherlands', 'New Brunswick, NJ, United States', 'Bratislava, SK']) assert.ok(!placeMatches([text], 'Canada'), text);
+  assert.ok(!placeMatches(['Toronto, CA'], 'California'));
+  assert.ok(!placeMatches(['Bengaluru, IN'], 'Indiana'));
+  assert.ok(placeMatches(['Toronto, ON'], 'Canada') && placeMatches(['Vancouver'], 'Canada'));
+  assert.ok(!placeMatches(['Ontario, CA'], 'Canada') && !placeMatches(['Vancouver, WA'], 'Canada'));
 });
 
 test('boards report workplace and pay, and unlisted roles are hidden', () => {
@@ -123,6 +181,44 @@ test('boards report workplace and pay, and unlisted roles are hidden', () => {
   assert.deepEqual([lever.workplace, lever.salary], ['On-site', 'USD 90K to 120K']);
   const [gh] = PROVIDERS.greenhouse.parse({ jobs: [{ id: 1, title: 'E', location: { name: 'Remote - US' } }] });
   assert.equal(gh.workplace, 'Remote');
+});
+
+test('Greenhouse pay and the city behind "Hybrid" are read', () => {
+  const read = (over) => PROVIDERS.greenhouse.parse({ jobs: [{ id: 1, title: 'A', location: { name: 'Hybrid' }, ...over }] })[0];
+  const pay = (min, max, currency = 'USD', title = 'Annual') => ({ min_cents: min * 100, max_cents: max * 100, currency_type: currency, title });
+  assert.equal(read({ pay_input_ranges: [pay(100000, 120000), pay(90000, 110000), pay(70000, 80000, 'GBP')] }).salary, 'USD 90K to 120K');
+  assert.equal(read({ pay_input_ranges: [pay(25, 30, 'USD', 'Hourly pay')] }).salary, 'USD 25 to 30 per hour');
+  assert.equal(read({}).salary, '');
+  const hybrid = read({ metadata: [{ name: 'Job Posting Location', value: ['Austin, US'] }] });
+  assert.deepEqual([hybrid.locations, hybrid.workplace], [['Austin, US', 'Hybrid'], 'Hybrid']);
+});
+
+test('SmartRecruiters is read page by page, Workable at once, and http links are upgraded', async (t) => {
+  const asked = [];
+  const posting = (id) => ({ id, name: 'Nurse', company: { identifier: 'Big' }, releasedDate: '2026-12-20T00:00:00Z', location: { city: 'Detroit', region: 'MI', country: 'us' } });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(url);
+    const offset = Number(new URL(url).searchParams.get('offset') ?? 0);
+    return Response.json({ totalFound: 1530, content: Array.from({ length: 100 }, (_, i) => posting(offset + i)) });
+  });
+  const [sr] = (await findCompany('jobs.smartrecruiters.com/Big')).boards;
+  assert.deepEqual([asked.length, sr.jobs.length, sr.total], [10, 1000, 1530]);
+  assert.equal(new Set(sr.jobs.map((j) => j.id)).size, 1000);
+  assert.deepEqual([sr.jobs[0].url, sr.jobs[0].locations], ['https://jobs.smartrecruiters.com/Big/0', ['Detroit, MI, United States']]);
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ totalFound: 0, content: [] }));
+  assert.equal((await findCompany('jobs.smartrecruiters.com/Nobody')).status, 'missing', 'an unknown company answers "no jobs"');
+
+  const workable = { shortcode: 'X', title: 'Nurse', url: 'http://apply.workable.com/j/X', telecommuting: true, city: 'Flint', state: 'Michigan', country: 'United States', published_on: '2026-12-20' };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ jobs: [workable] }));
+  const [job] = (await findCompany('apply.workable.com/acme')).boards[0].jobs;
+  assert.deepEqual([job.url, job.workplace, job.locations], ['https://apply.workable.com/j/X', 'Remote', ['Flint, Michigan, United States']]);
+});
+
+test('the search of large employers fits the limit', () => {
+  const q = buildLargeEmployerQuery(search({ title: 'Registered Nurse', aliases: ['RN'], location: 'Texas' }), evening);
+  assert.match(q.query, /site:myworkdayjobs\.com OR site:icims\.com/);
+  assert.ok(q.query.endsWith('"Texas"') && !q.overLimit && q.dropped.length === 0);
 });
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');

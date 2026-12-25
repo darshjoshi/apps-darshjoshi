@@ -18,7 +18,7 @@ const REASONS = [
 ];
 
 const STEPS = [
-  { title: 'Search a job title', body: 'A title is enough. Add a location, then pick the companies you care about.' },
+  { title: 'Search a job title', body: 'A title is enough. You start with companies that hire for that kind of work, and can pick your own.' },
   { title: 'Go through one list', body: 'Open jobs from all your companies, newest first. Save, mark as applied or hide each one.' },
   { title: 'Come back for what is new', body: 'Your searches are remembered. Next time, new jobs are marked, and Google searches cover the rest.' },
 ];
@@ -110,7 +110,7 @@ export default function JobFinderLanding() {
         <h2 className="text-3xl font-bold mb-4">Live Openings</h2>
         <div className="space-y-4 text-sm leading-relaxed">
           <p>
-            Greenhouse, Lever and Ashby let anyone read a company&apos;s public job board. Your browser reads the board
+            Greenhouse, Lever, Ashby, SmartRecruiters and Workable let anyone read a company&apos;s public job board. Your browser reads the board
             of each company you pick, then shows the jobs that match your title, location, date and level in one list,
             with pay where the company publishes it.
           </p>

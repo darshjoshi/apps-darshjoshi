@@ -1,5 +1,8 @@
 /** Pure search logic for Job Search X-Ray: URL state, Google query building, ranking. */
 
+import { isStarterSet, startersFor } from './companies.ts';
+import { shortFormsOf, usualTitle } from './titles.ts';
+
 export type DateRange = 'today' | '3days' | 'week' | 'month' | 'none';
 
 /** Applies to live jobs only. Google has no reliable way to filter by level. */
@@ -81,20 +84,6 @@ const STARTUP_SITES = ['site:workatastartup.com', 'site:wellfound.com/jobs', 'si
 export const splitList = (value: string): string[] =>
   value.split(',').map((s) => s.trim()).filter(Boolean);
 
-/** Shown when the visitor has not picked any company. Small, quick boards from different fields. */
-export const STARTER_COMPANIES = [
-  'Stripe',
-  'Airbnb',
-  'Figma',
-  'Databricks',
-  'Anthropic',
-  'Reddit',
-  'Robinhood',
-  'Pinterest',
-  'Lyft',
-  'Duolingo',
-];
-
 /** Each company is a separate download in the visitor's browser. */
 export const MAX_COMPANIES = 15;
 
@@ -126,20 +115,27 @@ export const POPULAR_ROLES: { title: string; aliases: string[]; also?: string[] 
   { title: 'Product Manager', aliases: ['PM', 'Product Lead', 'Product Owner'] },
   { title: 'Cybersecurity Engineer', aliases: ['Security Engineer', 'InfoSec Engineer', 'Security Analyst'] },
   { title: 'UX Researcher', aliases: ['User Researcher', 'Design Researcher'] },
+  { title: 'Project Manager', aliases: [] },
+  { title: 'Marketing Manager', aliases: [] },
+  { title: 'Registered Nurse', aliases: ['RN'] },
 ];
 
 const popular = (title: string) => POPULAR_ROLES.find((r) => r.title.toLowerCase() === title.trim().toLowerCase());
 
 export const aliasesFor = (title: string): string[] => popular(title)?.aliases ?? [];
 
-/** "software engineer" becomes "Software Engineer" when it is a popular role. */
-export const tidyTitle = (title: string): string => popular(title)?.title ?? title.trim();
+/** "sofware engineers" becomes "Software Engineer". Other titles keep the visitor's capitals. */
+export function tidyTitle(typed: string): string {
+  const title = usualTitle(typed);
+  return popular(title)?.title ?? title;
+}
 
 /** Every title that counts as this search in live jobs. */
 export const liveTitles = (search: { title: string; aliases: string[] }): string[] => [
   search.title,
   ...search.aliases,
   ...(popular(search.title)?.also ?? []),
+  ...shortFormsOf(search.title),
 ];
 
 // ---------------------------------------------------------------- URL state
@@ -148,12 +144,17 @@ interface ReadableParams {
   get(name: string): string | null;
 }
 
+/** Companies the visitor chose stay. A starting set nobody chose follows the job title. */
+export const companiesFor = (title: string, companies: string | null): string =>
+  companies === null || isStarterSet(companyList(companies)) ? startersFor(title).join(', ') : companies;
+
 export function parseSearch(params: ReadableParams): JobSearch {
   const platformsParam = params.get('platforms');
   const date = params.get('date');
   const remoteOnly = params.get('remote') === 'true';
+  const title = params.get('title')?.trim() ?? '';
   return {
-    title: params.get('title')?.trim() ?? '',
+    title,
     aliases: splitList(params.get('aliases') ?? ''),
     skills: params.get('skills') ?? '',
     location: params.get('location') ?? '',
@@ -162,7 +163,7 @@ export function parseSearch(params: ReadableParams): JobSearch {
         ? DEFAULT_PLATFORMS
         : splitList(platformsParam).filter((p) => Object.hasOwn(PLATFORMS, p)),
     // No companies in the link means the visitor has not chosen yet. An empty value means none.
-    companies: params.get('companies') ?? STARTER_COMPANIES.join(', '),
+    companies: companiesFor(title, params.get('companies')),
     dateRange: DATE_RANGES.find((r) => r.value === date)?.value ?? DEFAULT_DATE_RANGE,
     remoteOnly,
     level: LEVELS.find((l) => l.value === params.get('level'))?.value ?? 'any',
@@ -177,7 +178,7 @@ export function serializeSearch(s: JobSearch): string {
   if (s.skills.trim()) params.set('skills', s.skills.trim());
   if (s.location.trim()) params.set('location', s.location.trim());
   if (s.platforms.join() !== DEFAULT_PLATFORMS.join()) params.set('platforms', s.platforms.join(','));
-  params.set('companies', s.companies.trim());
+  if (!isStarterSet(companyList(s.companies))) params.set('companies', s.companies.trim());
   if (s.dateRange !== DEFAULT_DATE_RANGE) params.set('date', s.dateRange);
   if (s.level !== 'any') params.set('level', s.level);
   if (s.remoteOnly) params.set('remote', 'true');
@@ -265,6 +266,23 @@ export function buildCompanyQuery(search: JobSearch, companies: string[], now: D
       aliases: search.aliases,
       dateRange: search.dateRange,
       groups: [{ terms: companies, min: 1 }, ...placeGroups(search)],
+    },
+    now
+  );
+}
+
+/** Hiring systems of large employers that have no public job list we can read. */
+const LARGE_EMPLOYER_SYSTEMS = ['workday', 'icims', 'taleo', 'jobvite', 'rippling'];
+
+/** Offered first when the live list is short. */
+export function buildLargeEmployerQuery(search: JobSearch, now: Date) {
+  return compose(
+    {
+      sites: LARGE_EMPLOYER_SYSTEMS.map((p) => PLATFORMS[p].site),
+      title: search.title,
+      aliases: search.aliases,
+      dateRange: search.dateRange,
+      groups: placeGroups(search),
     },
     now
   );
