@@ -5,7 +5,7 @@ import { usePostHog } from 'posthog-js/react';
 import { LiveJob } from '@/lib/job-finder/liveJobs';
 import { JobStatus, setJobStatus } from '@/lib/job-finder/memory';
 import { updateMemory, useMemory } from '@/lib/job-finder/useMemory';
-import { JobRow } from './JobRow';
+import { JobRow, SourceCredit } from './JobRow';
 import { SECONDARY, SMALL, choice, dayLabel } from './ui';
 
 type Tab = 'review' | JobStatus;
@@ -127,6 +127,7 @@ export function JobList({ now, review }: JobListProps) {
           SHOW MORE ({jobs.length - limit} LEFT)
         </button>
       )}
+      <SourceCredit jobs={jobs} />
       <p className="text-xs text-gray-600 mt-3">
         Saved, applied and hidden jobs are kept in this browser. No account needed.
       </p>

@@ -14,7 +14,7 @@ import { Filters } from './Filters';
 import { GoogleSearches } from './GoogleSearches';
 import { JobList } from './JobList';
 import { FewResults } from './FewResults';
-import { JobRow } from './JobRow';
+import { JobRow, SourceCredit } from './JobRow';
 import { SECONDARY, SMALL, choice, dayLabel, plural } from './ui';
 
 const WHY: Record<Miss, string> = { place: 'another place', date: 'posted earlier', level: 'another level' };
@@ -125,8 +125,8 @@ export function Results({ search, onChange }: ResultsProps) {
       : feedLoading
         ? 'Looking for other employers...'
         : companies.length === 0
-          ? hasFeed ? 'Jobs from other employers come from Adzuna.' : 'No companies picked.'
-          : hasFeed ? `${boards}, with other employers from Adzuna.` : `${boards}.`;
+          ? hasFeed ? 'Listings from employers\' own sites.' : 'No companies picked.'
+          : hasFeed ? `${boards}, with more listings from other employers' own sites.` : `${boards}.`;
 
   return (
     <>
@@ -166,9 +166,9 @@ export function Results({ search, onChange }: ResultsProps) {
         {unread && (
           <p className="border-2 border-black bg-white px-4 py-3 text-sm mb-4">
             {feed.status === 'busy'
-              ? 'The list of other employers has reached its limit for now, so you may see fewer jobs than usual. If trying again does not help, come back tomorrow.'
-              : "Couldn't load jobs from other employers, so many jobs are missing."}{' '}
-            <button onClick={() => loadFeed(feedQuery, feed.nextFailed)} className="underline font-bold hover:text-gray-500">
+              ? 'The search of other employers has reached its limit for now, so you may see fewer jobs than usual. If trying again does not help, come back tomorrow.'
+              : "Couldn't load every job from other employers, so some are missing."}{' '}
+            <button onClick={() => loadFeed(feedQuery, hasFeed)} className="underline font-bold hover:text-gray-500">
               Try again
             </button>
           </p>
@@ -219,7 +219,7 @@ export function Results({ search, onChange }: ResultsProps) {
           }}
         />
 
-        {feed?.more && (
+        {feed && !feed.loading && feed.after !== '' && (
           <button onClick={() => loadFeed(feedQuery, true)} className={`mt-3 ${SECONDARY}`}>
             GET MORE JOBS FROM OTHER EMPLOYERS
           </button>
@@ -247,6 +247,7 @@ export function Results({ search, onChange }: ResultsProps) {
                 ))}
               </ul>
             )}
+            {showNear && shown.length === 0 && <SourceCredit jobs={nearLeft.map((n) => n.job)} />}
           </div>
         )}
       </section>

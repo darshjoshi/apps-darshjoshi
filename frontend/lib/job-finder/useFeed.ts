@@ -9,11 +9,7 @@ const FRESH_MS = 30 * 60_000;
 
 export interface Feed extends FeedAnswer {
   loading: boolean;
-  /** The last page that was read. */
-  page: number;
   at: number;
-  /** The problem in `status` came from a later page, and the jobs before it are fine. */
-  nextFailed: boolean;
 }
 
 /** Shared by the whole page, so going back to a search does not use up another request. */
@@ -32,37 +28,35 @@ function store(query: string, feed: Feed) {
   listeners.forEach((l) => l());
 }
 
-async function readPage(query: string, page: number): Promise<FeedAnswer> {
+async function read(query: string, after: string): Promise<FeedAnswer> {
   const params = new URLSearchParams(query);
-  params.set('page', String(page));
+  if (after) params.set('after', after);
   try {
     return parseFeed(await jobFinderAPI.findJobs(params));
   } catch (error) {
     // A server without this feature answers 404, which is the same as having no feed.
     const off = isAxiosError(error) && error.response?.status === 404;
-    return { status: off ? 'off' : 'error', jobs: [], more: false };
+    return { status: off ? 'off' : 'error', jobs: [], after: '' };
   }
 }
 
-/** Reads the first page, or the next one when `next` is true. */
+/** Reads the first jobs, or more of them when `next` is true. */
 export async function loadFeed(query: string, next = false) {
   const old = feeds.get(query);
   if (old?.loading) return;
   if (!next && old && old.status !== 'error' && old.status !== 'busy' && Date.now() - old.at < FRESH_MS) return;
-  const page = next && old ? old.page + 1 : 1;
+  const after = next && old ? old.after : '';
   const kept = next && old ? old.jobs : [];
-  store(query, { status: 'ok', jobs: kept, more: false, page, loading: true, at: Date.now(), nextFailed: false });
-  const answer = await readPage(query, page);
+  store(query, { status: 'ok', jobs: kept, after, loading: true, at: Date.now() });
+  const answer = await read(query, after);
   const nextFailed = next && answer.status !== 'ok' && answer.jobs.length === 0;
   store(query, {
     status: answer.status,
     jobs: [...kept, ...answer.jobs],
-    // After a failed next page, the button stays so the visitor can try again.
-    more: answer.more || nextFailed,
-    page: nextFailed ? page - 1 : page,
+    // After a failed request for more, the button stays so the visitor can try again.
+    after: nextFailed ? after : answer.after,
     loading: false,
     at: Date.now(),
-    nextFailed,
   });
 }
 

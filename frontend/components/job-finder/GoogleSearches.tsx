@@ -160,7 +160,7 @@ export function GoogleSearches({ search, now, missing, onChange }: GoogleSearche
         Look beyond these companies
       </h2>
       <p className="text-sm text-gray-700 mb-4">
-        The list above covers the companies you picked. These Google searches reach every company that hires through
+        The list above does not reach every employer. These Google searches reach every company that hires through
         the big platforms.
       </p>
 

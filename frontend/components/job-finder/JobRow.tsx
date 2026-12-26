@@ -16,18 +16,26 @@ interface JobRowProps {
   children?: ReactNode;
 }
 
-/** Adzuna's terms ask for its name, linked and at least 116 by 23 pixels, on every job it supplies. */
-function AdzunaLabel() {
+/** "careers.walmart.com", so people see that the link goes to the employer. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/** Headcount Labs' terms ask for this wherever its jobs are shown. */
+export function SourceCredit({ jobs }: { jobs: LiveJob[] }) {
+  if (!jobs.some((j) => j.source === 'headcount')) return null;
   return (
-    <a
-      href="https://www.adzuna.com"
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center justify-center ml-auto min-w-[116px] min-h-[24px] font-mono font-bold text-xl leading-none tracking-[0.3em] text-gray-600 hover:text-black"
-    >
-      Adzuna
-      <span className="sr-only">, the source of this job (opens in a new tab)</span>
-    </a>
+    <p className="text-xs text-gray-600 mt-3">
+      Job data:{' '}
+      <a href="https://headcountlabs.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-black">
+        Headcount Labs
+      </a>
+      , ODbL 1.0. Listings from other employers are checked about once a day, so a few may have closed.
+    </p>
   );
 }
 
@@ -40,6 +48,8 @@ export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobR
     // A place that already says "Remote" does not need it twice.
     job.workplace && !places.toLowerCase().includes(job.workplace.toLowerCase()) ? job.workplace : '',
     job.postedAt === null ? 'No date given' : dayLabel(job.postedAt, now),
+    job.firstSeenAt ? `listed since ${dayLabel(job.firstSeenAt, now)} or earlier` : '',
+    job.source ? siteOf(job.url) : '',
   ].filter(Boolean);
 
   return (
@@ -61,10 +71,20 @@ export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobR
         <ExternalLink className="w-4 h-4 shrink-0 mt-1" aria-hidden />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
-      {(children || job.source) && (
+      {(children || job.credit) && (
         <div className="flex flex-wrap items-center gap-2 mt-3">
           {children}
-          {job.source === 'adzuna' && <AdzunaLabel />}
+          {job.credit && (
+            <span className="ml-auto text-xs text-gray-600">
+              {job.credit.url ? (
+                <a href={job.credit.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-black">
+                  {job.credit.text}
+                </a>
+              ) : (
+                job.credit.text
+              )}
+            </span>
+          )}
         </div>
       )}
     </li>

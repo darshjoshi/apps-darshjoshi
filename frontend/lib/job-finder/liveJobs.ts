@@ -24,8 +24,12 @@ export interface LiveJob {
   postedAt: number | null;
   /** Ids of the same role in other offices, when the list shows them as one. */
   copies?: string[];
-  /** Set when the job comes from our server's feed. Adzuna must be named next to each of its jobs. */
-  source?: 'adzuna';
+  /** Set when our server found the listing through Headcount Labs, which must be credited where it is shown. */
+  source?: 'headcount';
+  /** When the listing was first found, if that is well before `postedAt`. Employers often renew the date of old listings. */
+  firstSeenAt?: number | null;
+  /** A credit that has to stand next to this job. */
+  credit?: { text: string; url: string } | null;
 }
 
 export interface Board {

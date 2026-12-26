@@ -410,8 +410,8 @@ const options = [
 - `lib/job-finder/matching.ts` - Decides which live jobs fit a search: title, place, level, date (pure functions)
 - `lib/job-finder/memory.ts` - Saved, applied and hidden jobs, and past searches (pure functions). `useMemory.ts` keeps it in localStorage
 - `lib/job-finder/useCompanies.ts` - One shared cache of job boards for the whole page
-- `lib/job-finder/feed.ts` - Merges the Adzuna jobs from our server into the list (pure functions). `useFeed.ts` loads them
-- `backend/app/services/job_feed.py` - Asks Adzuna, with a cache and daily limit. Tests: `python -m unittest discover tests` in `backend/`
+- `lib/job-finder/feed.ts` - Merges the listings our server looked up into the list (pure functions). `useFeed.ts` loads them
+- `backend/app/services/job_feed.py` - Asks Headcount Labs for employers' own listings at the moment of a search. Keeps no jobs. Tests: `python -m unittest discover tests` in `backend/`
 - `lib/job-finder/job-finder.test.mjs` - Tests, run with `npm test` (Node 22.18+)
 - `benchmark/` - `npm run benchmark` measures whether searches return enough jobs and the right jobs. See its README
 - `components/job-finder/` - Search bar, filters, company picker, job list, start view, Google searches, welcome popup
@@ -426,9 +426,13 @@ const options = [
 - SmartRecruiters sends 100 jobs a page, newest first. We read at most 1,000 per company and say so in the company picker.
 - A search with no `companies` in the link uses `startersFor(title)`. A starting set nobody changed follows the title and stays out of the link.
 - Run `npm run benchmark` after any change to `matching.ts`, to popular roles or to the starter companies. Its labels were made by hand and must not be changed to make a number pass.
-- The Adzuna list needs `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` on the backend. Without them the tool works as before, with company boards only.
-- Adzuna's terms: every job keeps the linked Adzuna label (at least 116 by 23 pixels) and Adzuna's own link, vacancy totals are never shown, and nothing goes behind a login. Its pay estimates are left out.
-- The free plan is about 2,500 requests a month, so `ADZUNA_DAILY_LIMIT` is 80. Do not add requests per search without checking that.
+- **We store no jobs.** The owner decided this. Do not add a job database, a daily copy or an answer cache. Equal searches running at the same moment may share one request.
+- The wider search needs `HEADCOUNT_API_KEY` on the backend. Without it the tool works with company boards only. Headcount Labs keeps the list and checks it about daily, so never call that part "live".
+- Headcount Labs' terms: show "Job data: Headcount Labs, ODbL 1.0" with a link wherever its jobs are shown, and a posting's own credit when it is required.
+- Its free plan has 100,000 jobs a month and counts the jobs it returns. A search takes about 50. `HEADCOUNT_DAILY_JOBS` stops us before the limit.
+- Only employers' own links are shown. Job sites, copies and staffing agencies are left out in `job_feed.py`.
+- Searches around a city are sent unsorted and without `employer_site`, because sorted ones run into their time limit. When one still fails, the city's name is searched instead.
+- It has no order by posting date, so the last 7 days are asked for first and older jobs only when those are few. Use `title`, because `title_advanced` often runs into its 25 second limit.
 - A job is "new" when its company was read on the last visit and the job was not there. A reload within 30 minutes is the same visit.
 
 ## App Development Best Practices

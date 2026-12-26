@@ -310,8 +310,8 @@ test('saved jobs survive storage, and damaged storage is ignored', () => {
 const feedFilter = (over = {}) => ({ titles: ['Registered Nurse', 'RN'], locations: ['California'], remoteOnly: false, days: 30, level: 'any', ...over });
 const FEED_NOW = Date.parse('2026-12-25T00:00:00Z');
 const feedJob = (id, over = {}) => ({
-  id: `adzuna-${id}`, company: 'Sutter Health', title: 'Registered Nurse', url: 'https://www.adzuna.com/x', locations: ['San Jose, CA'],
-  workplace: '', salary: '', postedAt: FEED_NOW - 86_400_000, source: 'adzuna', ...over,
+  id: `headcount-${id}`, company: 'Sutter Health', title: 'Registered Nurse', url: 'https://careers.sutterhealth.org/x', locations: ['San Jose, CA'],
+  workplace: '', salary: '', postedAt: FEED_NOW - 86_400_000, source: 'headcount', ...over,
 });
 
 test('the feed is asked for the title, one other name and up to two places', () => {
@@ -332,19 +332,19 @@ test('feed jobs pass the same title, date and level rules, and keep suburbs of t
     feedJob(2, { title: 'Nurse Recruiter' }),
     feedJob(3, { title: 'Senior RN', postedAt: FEED_NOW - 40 * 86_400_000 }),
   ];
-  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['adzuna-1']);
+  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['headcount-1']);
 });
 
 test("a company's own link wins over the same role in the feed", () => {
   const own = [{ ...feedJob(0), id: 'greenhouse-1', company: 'sutter health', source: undefined, postedAt: FEED_NOW - 5 * 86_400_000 }];
   const found = addFeed(own, [feedJob(1, { company: 'Sutter Health, Inc.' }), feedJob(2, { title: 'RN - ICU' })], feedFilter(), FEED_NOW).matches;
-  assert.deepEqual(found.map((j) => j.id), ['adzuna-2', 'greenhouse-1']);
+  assert.deepEqual(found.map((j) => j.id), ['headcount-2', 'greenhouse-1']);
 });
 
 test('remote searches keep only feed jobs that say remote', () => {
   const jobs = [feedJob(1), feedJob(2, { title: 'Registered Nurse, Remote', workplace: 'Remote' })];
   for (const over of [{ remoteOnly: true }, { locations: ['Remote'] }]) {
-    assert.deepEqual(addFeed([], jobs, feedFilter(over), FEED_NOW).matches.map((j) => j.id), ['adzuna-2']);
+    assert.deepEqual(addFeed([], jobs, feedFilter(over), FEED_NOW).matches.map((j) => j.id), ['headcount-2']);
   }
 });
 
@@ -354,8 +354,13 @@ test('a damaged feed answer is an error, and feed jobs are never marked new', ()
 });
 
 test('the same role in two cities stays two feed jobs, each with its own link', () => {
-  const jobs = [feedJob(1), feedJob(2, { locations: ['Fresno, CA'] }), feedJob(3), feedJob(4, { company: 'Employer not named' }), feedJob(5, { company: 'Employer not named' })];
-  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['adzuna-1', 'adzuna-2', 'adzuna-4', 'adzuna-5']);
+  const jobs = [feedJob(1), feedJob(2, { locations: ['Fresno, CA'] }), feedJob(3)];
+  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['headcount-1', 'headcount-2']);
+});
+
+test('an old listing with a renewed date does not go above a new one', () => {
+  const jobs = [feedJob(1, { title: 'RN - ICU', firstSeenAt: FEED_NOW - 100 * 86_400_000 }), feedJob(2, { postedAt: FEED_NOW - 5 * 86_400_000 })];
+  assert.deepEqual(addFeed([], jobs, feedFilter(), FEED_NOW).matches.map((j) => j.id), ['headcount-2', 'headcount-1']);
 });
 
 test('feed jobs of another level are offered as near misses', () => {

@@ -75,8 +75,8 @@ export default function JobFinderLanding() {
             search.
           </p>
           <p>
-            This tool does that part for you. Enter a role and see open jobs in one list: read live from the companies you
-            pick, plus jobs from other employers through Adzuna. For the rest, you get one strong Google search and a few
+            This tool does that part for you. Enter a role and a place, and see employers&apos; own listings in one list. Every
+            link goes to the employer&apos;s site or hiring system, not to a copy on a job board. For the rest, you get one strong Google search and a few
             alternatives.
           </p>
         </div>
@@ -120,9 +120,18 @@ export default function JobFinderLanding() {
             jobs that are new since your last visit. Your lists stay in your browser, with no account.
           </p>
           <p>
-            Most hospitals, schools, shops and other large employers use systems that can&apos;t be read this way. Our
-            server asks Adzuna, a job search engine, for jobs with your title in your place. Those jobs carry an Adzuna
-            label, and their links go through Adzuna. Only your title, place, date and remote choice are sent.
+            Most hospitals, schools, shops and other large employers use systems that can&apos;t be read this way. When
+            you search, our server asks Headcount Labs, which reads employers&apos; career sites and checks them about once
+            a day. A job that just closed can still show for a while. We leave out known staffing agencies and links to other job boards,
+            and tell you when an old listing got a new date. We keep no list of jobs, and only your title, place,
+            date and remote choice are sent.
+          </p>
+          <p className="text-xs text-gray-600">
+            Job data:{' '}
+            <a href="https://headcountlabs.com" target="_blank" rel="noopener noreferrer" className="underline">
+              Headcount Labs
+            </a>
+            , ODbL 1.0
           </p>
         </div>
       </section>

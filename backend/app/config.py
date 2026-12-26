@@ -40,15 +40,15 @@ class Settings(BaseSettings):
     # OpenAI Configuration
     OPENAI_API_KEY: str = ""  # Required for ATS Boss resume analysis
 
-    # Adzuna, the wider job list in Job Search X-Ray. Without a key that list stays off.
-    # Free key: https://developer.adzuna.com/signup
-    ADZUNA_APP_ID: str = ""
-    ADZUNA_APP_KEY: str = ""
-    # The free plan allows about 2,500 requests a month. Your account page shows your own limits.
-    ADZUNA_DAILY_LIMIT: int = 80
-    ADZUNA_MINUTE_LIMIT: int = 25
-    # So one visitor cannot use up the day for everyone. Searches answered from memory do not count.
-    ADZUNA_VISITOR_LIMIT: int = 20
+    # Headcount Labs finds employers' own listings for Job Search X-Ray. Without a key that part stays off.
+    # Free key: https://headcountlabs.com/data/keys
+    HEADCOUNT_API_KEY: str = ""
+    # The free plan has 100,000 jobs a month, and new accounts 1,000 requests a day and 60 a minute.
+    HEADCOUNT_DAILY_JOBS: int = 3200
+    HEADCOUNT_DAILY_REQUESTS: int = 950
+    HEADCOUNT_MINUTE_REQUESTS: int = 50
+    # So one visitor cannot use up the day for everyone. A search takes one to four requests, sometimes more.
+    HEADCOUNT_VISITOR_REQUESTS: int = 120
 
     model_config = SettingsConfigDict(
         env_file=".env",

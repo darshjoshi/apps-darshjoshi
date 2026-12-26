@@ -1,6 +1,6 @@
 /**
- * Jobs from the whole market, found by our server through Adzuna. They fill in the employers whose
- * own job boards the browser cannot read. Pure functions. `useFeed.ts` does the loading.
+ * Employers' own listings from the whole market, looked up by our server at the moment of the search. They fill
+ * in the employers whose job boards the browser cannot read. Pure functions. `useFeed.ts` does the loading.
  */
 
 import type { LiveJob } from './liveJobs';
@@ -13,10 +13,11 @@ export type FeedStatus = 'ok' | 'off' | 'busy' | 'error';
 export interface FeedAnswer {
   status: FeedStatus;
   jobs: LiveJob[];
-  more: boolean;
+  /** Send this to get the next jobs. Empty when there are none. */
+  after: string;
 }
 
-/** The server accepts two of each, because every pair is a request to Adzuna. */
+/** The server accepts two of each, because every pair is a request of its own. */
 const MAX_NAMES = 2;
 
 /** "Austin, TX" and "Billings, Montana" are one place, and "Austin, Dallas" is two. */
@@ -53,13 +54,15 @@ const STATUSES: FeedStatus[] = ['ok', 'off', 'busy', 'error'];
 export function parseFeed(data: unknown): FeedAnswer {
   const answer = (data && typeof data === 'object' ? data : {}) as Partial<FeedAnswer>;
   if (!STATUSES.includes(answer.status as FeedStatus) || !Array.isArray(answer.jobs)) {
-    return { status: 'error', jobs: [], more: false };
+    return { status: 'error', jobs: [], after: '' };
   }
-  return { status: answer.status!, jobs: answer.jobs.map((j) => ({ ...j, source: 'adzuna' })), more: answer.more === true };
+  return { status: answer.status!, jobs: answer.jobs.map((j) => ({ ...j, source: 'headcount' })), after: typeof answer.after === 'string' ? answer.after : '' };
 }
 
 const employer = (name: string) =>
   name.toLowerCase().replace(/\b(inc|llc|ltd|corp|corporation|company|co|the)\b/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+/** A renewed listing counts from when it was first found, so it does not push down jobs that are really new. */
+const age = (job: LiveJob) => job.firstSeenAt ?? job.postedAt ?? 0;
 const role = (job: LiveJob) => `${employer(job.company)}|${sameSpelling(job.title).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`;
 
 /**
@@ -72,7 +75,7 @@ export function addFeed(own: LiveJob[], feed: LiveJob[], filter: LiveFilter, now
   const orRemote = filter.locations.length > 0 && filter.locations.every((l) => /^remote$/i.test(l.trim()));
   const { matches, near } = filterJobs(feed, { ...filter, locations: [], remoteOnly: filter.remoteOnly || orRemote }, now);
   return {
-    matches: [...own, ...matches.filter((j) => !known.has(role(j)))].sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0)),
+    matches: [...own, ...matches.filter((j) => !known.has(role(j)))].sort((a, b) => age(b) - age(a)),
     near: near.filter((n) => !known.has(role(n.job)) && !n.why.includes('date')),
   };
 }

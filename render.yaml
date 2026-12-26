@@ -19,9 +19,7 @@ services:
         generateValue: true
       - key: API_KEY
         generateValue: true
-      - key: ADZUNA_APP_ID
-        sync: false
-      - key: ADZUNA_APP_KEY
+      - key: HEADCOUNT_API_KEY
         sync: false
       - key: PYTHON_VERSION
         value: 3.11.0

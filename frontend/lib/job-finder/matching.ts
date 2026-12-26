@@ -244,15 +244,14 @@ export function placeMatches(jobLocations: string[], wanted: string): boolean {
 
 /**
  * A company often posts one role once per office. Shows it once, with every office listed.
- * Each feed job has a link of its own, so those are only joined within one place, and never without an employer.
+ * Each feed job has a link of its own, so those are only joined within one place.
  */
-const NO_EMPLOYER = 'Employer not named';
 function oncePerRole<T>(items: T[], jobOf: (item: T) => LiveJob, merge: (item: T, job: LiveJob) => T): T[] {
   const first = new Map<string, number>();
   const out: T[] = [];
   for (const item of items) {
     const job = jobOf(item);
-    const own = job.source ? `|${job.company === NO_EMPLOYER ? job.id : job.locations.join()}` : '';
+    const own = job.source ? `|${job.locations.join()}` : '';
     const key = `${job.company}|${job.title}${own}`.toLowerCase();
     const at = first.get(key);
     if (at === undefined) {
