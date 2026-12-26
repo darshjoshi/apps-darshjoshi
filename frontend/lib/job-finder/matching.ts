@@ -2,6 +2,7 @@
 
 import type { LiveJob } from './liveJobs';
 import type { Level } from './queries';
+import { sameSpelling } from './titles.ts';
 
 export interface LiveFilter {
   titles: string[];
@@ -19,11 +20,11 @@ export interface NearMiss {
   why: Miss[];
 }
 
-const wordsOf = (value: string) => value.toLowerCase().match(/[\p{L}\p{N}+#]+/gu) ?? [];
+const wordsOf = (value: string) => sameSpelling(value).match(/[\p{L}\p{N}+#]+/gu) ?? [];
 
 /** A title is read in parts: "Manager, Software Engineering - Platform" has three. */
 const partsOf = (title: string) =>
-  title
+  sameSpelling(title)
     .split(/\s[-–—]\s|[,;:|()/[\]]/)
     .map(wordsOf)
     .filter((words) => words.length > 0);
@@ -138,11 +139,20 @@ const US_CITIES = [
   'los angeles', 'dc', 'miami', 'houston', 'dallas', 'phoenix', 'philadelphia', 'san diego', 'bellevue', 'portland',
   'minneapolis', 'pittsburgh', 'nashville', 'detroit', 'raleigh', 'salt lake city',
 ];
-/**
- * State codes after a comma, as in "Houston, TX". Codes that boards also use for a country are
- * left out (CA Canada, DE Germany, IN India, IL Israel and so on). Their big cities are listed above.
- */
-const US_STATE_CODE = /,\s*(AK|AZ|CT|FL|HI|IA|KS|KY|MI|MO|MS|NC|ND|NH|NJ|NM|NV|NY|OH|OK|OR|RI|TX|UT|VA|VT|WA|WI|WV|WY|DC)\b/;
+/** Cities whose country has the same code as a state: "Toronto, CA", "Berlin, DE", "Bengaluru, IN". */
+const FOREIGN_CITY: Record<string, RegExp> = {
+  CA: / (toronto|vancouver|montreal|ottawa|calgary|edmonton|winnipeg|mississauga|waterloo|kitchener|markham|halifax|quebec) /,
+  DE: / (berlin|munich|munchen|hamburg|frankfurt|cologne|koln|dusseldorf|stuttgart|leipzig|dresden|nuremberg|hannover) /,
+  IN: / (bengaluru|bangalore|mumbai|delhi|gurgaon|gurugram|noida|hyderabad|pune|chennai|kolkata|ahmedabad|kochi) /,
+  IL: / (tel aviv|tel aviv yafo|haifa|jerusalem|herzliya) /,
+  CO: / (bogota|medellin|cali|barranquilla) /,
+  MA: / (casablanca|rabat) /,
+  AR: / (buenos aires|cordoba) /,
+  ID: / jakarta /,
+  WA: / perth /,
+};
+/** ", TX" at the end of a place, or before a zip code or the country. ", WA, Australia" does not count. */
+const STATE_AT_END = /,\s*([A-Z]{2})\.?(?=\s*(?:$|\d{5}|[(;/|&+-]|,?\s*(?:US|USA|U\.S\.|United States)\b))/g;
 const UNITED_STATES = ['us', 'usa', 'united states', 'u s', ...US_STATES, ...US_CITIES];
 
 /** Other ways a board may write the place someone typed. */
@@ -170,28 +180,79 @@ const SAME_PLACE: Record<string, string[]> = {
   bengaluru: ['bangalore'],
 };
 
-const plain = (value: string) => ` ${(value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `;
+/** Typing "Texas" should find "Houston, TX". */
+const STATE_CODES: Record<string, string> = {
+  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT',
+  delaware: 'DE', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS',
+  kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN',
+  mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH',
+  'new jersey': 'NJ', 'new mexico': 'NM', 'new york state': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH',
+  oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD',
+  tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'washington state': 'WA', 'west virginia': 'WV',
+  wisconsin: 'WI', wyoming: 'WY',
+};
+
+const CODES = new Set([...Object.values(STATE_CODES), 'DC']);
+
+/** True for "TX" and "tx", so "Austin, TX" can be told from a list of two places. */
+export const isStateCode = (value: string) => CODES.has(value.trim().toUpperCase());
+export const isStateName = (value: string) => value.trim().toLowerCase() in STATE_CODES;
+
+const CANADA_CITIES =
+  / (toronto|montreal|ottawa|calgary|edmonton|winnipeg|vancouver|mississauga|quebec|halifax|markham|kitchener|saskatoon) /;
+const CANADA_REGIONS = / (canada|ontario|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick) /;
+/** NB and SK are left out: they are also a Dutch province and Slovakia. */
+const PROVINCE_CODE = /,\s*(ON|BC|QC|AB|MB|NS)\s*(?=$|[(;/|-]|,?\s*(?:CA|CAN|Canada)\b)/i;
+
+/** Lower case without accents or punctuation, with a space on both sides. */
+const plain = (value: string) =>
+  ` ${(value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `;
+
+/** State codes written in a place, such as TX in "Houston, TX". */
+const statesIn = (location: string): string[] =>
+  [...location.matchAll(STATE_AT_END)]
+    .map((found) => found[1])
+    .filter((code) => CODES.has(code) && !FOREIGN_CITY[code]?.test(plain(location)));
+
+const inUnitedStates = (location: string) =>
+  statesIn(location).length > 0 || UNITED_STATES.some((n) => plain(location).includes(` ${n} `));
+
+/** Ottawa is also in Illinois, Ontario in California and New Brunswick in New Jersey. */
+const inCanada = (location: string) =>
+  / canada /.test(plain(location)) ||
+  PROVINCE_CODE.test(location) ||
+  (!/ (united states|usa?|california|washington|illinois|new jersey) /.test(plain(location)) &&
+    statesIn(location).length === 0 &&
+    (CANADA_CITIES.test(plain(location)) || CANADA_REGIONS.test(plain(location))));
 
 /** Whole words only, so "India" does not match "Indiana". */
 export function placeMatches(jobLocations: string[], wanted: string): boolean {
   const want = plain(wanted).trim();
   if (!want) return false;
+  if (want === 'canada') return jobLocations.some(inCanada);
+  if (SAME_PLACE[want] === UNITED_STATES) return jobLocations.some(inUnitedStates);
   const names = [want, ...(SAME_PLACE[want] ?? [])];
-  const wholeCountry = SAME_PLACE[want] === UNITED_STATES;
+  const state = STATE_CODES[want];
   return jobLocations.some(
-    (l) => names.some((n) => plain(l).includes(` ${n} `)) || (wholeCountry && US_STATE_CODE.test(l))
+    (l) =>
+      names.some((n) => plain(l).includes(` ${n} `)) ||
+      (state !== undefined && statesIn(l).includes(state))
   );
 }
 
 // ------------------------------------------------------------------- Filter
 
-/** A company often posts one role once per office. Shows it once, with every office listed. */
+/**
+ * A company often posts one role once per office. Shows it once, with every office listed.
+ * Each feed job has a link of its own, so those are only joined within one place.
+ */
 function oncePerRole<T>(items: T[], jobOf: (item: T) => LiveJob, merge: (item: T, job: LiveJob) => T): T[] {
   const first = new Map<string, number>();
   const out: T[] = [];
   for (const item of items) {
     const job = jobOf(item);
-    const key = `${job.company}|${job.title}`.toLowerCase();
+    const own = job.source ? `|${job.locations.join()}` : '';
+    const key = `${job.company}|${job.title}${own}`.toLowerCase();
     const at = first.get(key);
     if (at === undefined) {
       first.set(key, out.push(item) - 1);

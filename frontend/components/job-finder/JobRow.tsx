@@ -16,6 +16,29 @@ interface JobRowProps {
   children?: ReactNode;
 }
 
+/** "careers.walmart.com", so people see that the link goes to the employer. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/** Headcount Labs' terms ask for this wherever its jobs are shown. */
+export function SourceCredit({ jobs }: { jobs: LiveJob[] }) {
+  if (!jobs.some((j) => j.source === 'headcount')) return null;
+  return (
+    <p className="text-xs text-gray-600 mt-3">
+      Job data:{' '}
+      <a href="https://headcountlabs.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-black">
+        Headcount Labs
+      </a>
+      , ODbL 1.0. Most of these listings are checked every day or two, so a few may have closed.
+    </p>
+  );
+}
+
 export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobRowProps) {
   const places = job.locations.slice(0, 2).join(' / ') || 'No location given';
   const more = job.locations.length > 2 ? ` +${job.locations.length - 2} more` : '';
@@ -25,6 +48,8 @@ export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobR
     // A place that already says "Remote" does not need it twice.
     job.workplace && !places.toLowerCase().includes(job.workplace.toLowerCase()) ? job.workplace : '',
     job.postedAt === null ? 'No date given' : dayLabel(job.postedAt, now),
+    job.firstSeenAt ? `listed since ${dayLabel(job.firstSeenAt, now)} or earlier` : '',
+    job.source ? siteOf(job.url) : '',
   ].filter(Boolean);
 
   return (
@@ -46,7 +71,22 @@ export function JobRow({ job, now, isNew = false, note, onOpen, children }: JobR
         <ExternalLink className="w-4 h-4 shrink-0 mt-1" aria-hidden />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
-      {children && <div className="flex flex-wrap gap-2 mt-3">{children}</div>}
+      {(children || job.credit) && (
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {children}
+          {job.credit && (
+            <span className="ml-auto text-xs text-gray-600">
+              {job.credit.url ? (
+                <a href={job.credit.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-black">
+                  {job.credit.text}
+                </a>
+              ) : (
+                job.credit.text
+              )}
+            </span>
+          )}
+        </div>
+      )}
     </li>
   );
 }

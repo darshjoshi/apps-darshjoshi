@@ -101,6 +101,7 @@ export function Filters({ search, result, onChange }: FiltersProps) {
           )}
           {open === 'companies' && (
             <CompanyPicker
+              title={search.title}
               companies={companies}
               result={result}
               onChange={(next) => change('companies', { companies: next.join(', ') })}

@@ -1,9 +1,11 @@
 /**
- * Reads open roles straight from the public job board APIs of Greenhouse, Lever and Ashby.
- * All three allow anonymous cross-origin reads, so this runs in the visitor's browser.
+ * Reads open roles straight from the public job board APIs of Greenhouse, Lever, Ashby,
+ * SmartRecruiters and Workable. All allow anonymous cross-origin reads, so this runs in the visitor's browser.
  */
 
-export type Provider = 'greenhouse' | 'lever' | 'ashby';
+import { COMPANY_BOARDS } from './companies.ts';
+
+export type Provider = 'greenhouse' | 'lever' | 'ashby' | 'smartrecruiters' | 'workable';
 
 export type Workplace = 'Remote' | 'Hybrid' | 'On-site' | '';
 
@@ -22,6 +24,12 @@ export interface LiveJob {
   postedAt: number | null;
   /** Ids of the same role in other offices, when the list shows them as one. */
   copies?: string[];
+  /** Set when our server found the listing through Headcount Labs, which must be credited where it is shown. */
+  source?: 'headcount';
+  /** When the listing was first found, if that is well before `postedAt`. Employers often renew the date of old listings. */
+  firstSeenAt?: number | null;
+  /** A credit that has to stand next to this job. */
+  credit?: { text: string; url: string } | null;
 }
 
 export interface Board {
@@ -29,6 +37,8 @@ export interface Board {
   slug: string;
   url: string;
   jobs: LiveJob[];
+  /** How many jobs are open, when that is more than we read. The newest are read first. */
+  total?: number;
 }
 
 export interface CompanyResult {
@@ -43,6 +53,10 @@ export interface CompanyResult {
 type ParsedJob = Omit<LiveJob, 'company'>;
 
 const TIMEOUT_MS = 20_000;
+
+/** SmartRecruiters sends its jobs in pages, newest first. Very large employers are cut at MAX_PAGES. */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
 
 type Json = Record<string, unknown>;
 
@@ -62,12 +76,50 @@ function workplaceOf(value: unknown, locations: string[]): Workplace {
   return /\bon-?site\b/i.test(said) ? 'On-site' : '';
 }
 
-function leverSalary(range: Json): string {
-  if (typeof range.min !== 'number' || typeof range.max !== 'number' || !range.max) return '';
+function payRange(currency: string, min: unknown, max: unknown, per = ''): string {
+  if (typeof min !== 'number' || typeof max !== 'number' || !max) return '';
   const amount = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
-  const per = text(range.interval).match(/hour|day|week|month/)?.[0];
-  return `${text(range.currency)} ${amount(range.min)} to ${amount(range.max)}${per ? ` per ${per}` : ''}`.trim();
+  const range = min === max ? amount(max) : `${amount(min)} to ${amount(max)}`;
+  return `${currency} ${range}${per ? ` per ${per}` : ''}`.trim();
 }
+
+const leverSalary = (range: Json) =>
+  payRange(text(range.currency), range.min, range.max, text(range.interval).match(/hour|day|week|month/)?.[0]);
+
+/** Several ranges are zones or countries. Shows the widest span in the first one's currency. */
+function greenhouseSalary(value: unknown): string {
+  const ranges = list(value).filter((r) => typeof r.min_cents === 'number' && typeof r.max_cents === 'number');
+  if (ranges.length === 0) return '';
+  const currency = text(ranges[0].currency_type);
+  const same = ranges.filter((r) => r.currency_type === currency);
+  const min = Math.min(...same.map((r) => r.min_cents as number)) / 100;
+  const max = Math.max(...same.map((r) => r.max_cents as number)) / 100;
+  // Many boards leave the unit out. Nobody earns under 200 a year.
+  return payRange(currency, min, max, max < 200 || /hour/i.test(text(ranges[0].title)) ? 'hour' : '');
+}
+
+/** "Hybrid" and "In-Office" say how you work, not where. */
+const NO_PLACE = /^(remote|hybrid|distributed|in[- ]?office|on-?site|flexible|n\/?a)?$/i;
+
+/** Some companies put "Hybrid" as the location and the city in a field of their own. */
+function greenhouseLocations(job: Json): string[] {
+  const said = text(obj(job.location).name).trim();
+  if (!NO_PLACE.test(said)) return unique([said]);
+  const own = list(job.metadata)
+    .filter((m) => /location/i.test(text(m.name)))
+    .flatMap((m) => (Array.isArray(m.value) ? m.value.map(text) : [text(m.value)]));
+  return unique([...own, said]);
+}
+
+const COUNTRY = new Intl.DisplayNames(['en'], { type: 'region' });
+function countryName(code: string): string {
+  try {
+    return COUNTRY.of(code.toUpperCase()) ?? '';
+  } catch {
+    return '';
+  }
+}
+const placeOf = (...parts: unknown[]) => unique(parts.map(text)).join(', ');
 
 export const PROVIDERS: Record<
   Provider,
@@ -80,19 +132,19 @@ export const PROVIDERS: Record<
 > = {
   greenhouse: {
     label: 'Greenhouse',
-    api: (s) => `https://boards-api.greenhouse.io/v1/boards/${s}/jobs`,
+    api: (s) => `https://boards-api.greenhouse.io/v1/boards/${s}/jobs?pay_transparency=true`,
     board: (s) => `https://job-boards.greenhouse.io/${s}`,
     parse: (data) => {
       if (!Array.isArray(obj(data).jobs)) return null;
       return list(obj(data).jobs).map((j) => {
-        const locations = unique([text(obj(j.location).name)]);
+        const locations = greenhouseLocations(j);
         return {
           id: `greenhouse-${j.id}`,
           title: text(j.title),
           url: text(j.absolute_url),
           locations,
           workplace: workplaceOf('', locations),
-          salary: '',
+          salary: greenhouseSalary(j.pay_input_ranges),
           postedAt: time(j.first_published) ?? time(j.updated_at),
         };
       });
@@ -143,14 +195,71 @@ export const PROVIDERS: Record<
         });
     },
   },
+  smartrecruiters: {
+    label: 'SmartRecruiters',
+    api: (s) => `https://api.smartrecruiters.com/v1/companies/${s}/postings?limit=${PAGE_SIZE}`,
+    board: (s) => `https://jobs.smartrecruiters.com/${s}`,
+    parse: (data) => {
+      if (!Array.isArray(obj(data).content)) return null;
+      return list(obj(data).content).map((j) => {
+        const place = obj(j.location);
+        const locations = unique([
+          text(place.fullLocation) || placeOf(place.city, place.region, countryName(text(place.country))),
+        ]);
+        return {
+          id: `smartrecruiters-${j.id}`,
+          title: text(j.name),
+          url: `https://jobs.smartrecruiters.com/${text(obj(j.company).identifier)}/${j.id}`,
+          locations,
+          workplace: place.remote === true ? 'Remote' : place.hybrid === true ? 'Hybrid' : workplaceOf('', locations),
+          salary: '',
+          postedAt: time(j.releasedDate),
+        };
+      });
+    },
+  },
+  workable: {
+    label: 'Workable',
+    api: (s) => `https://apply.workable.com/api/v1/widget/accounts/${s}`,
+    board: (s) => `https://apply.workable.com/${s}/`,
+    parse: (data) => {
+      if (!Array.isArray(obj(data).jobs)) return null;
+      return list(obj(data).jobs).map((j) => {
+        const all = list(j.locations).map((l) => placeOf(l.city, l.region, l.country));
+        const locations = unique(all.some(Boolean) ? all : [placeOf(j.city, j.state, j.country)]);
+        return {
+          id: `workable-${j.shortcode}`,
+          title: text(j.title),
+          url: text(j.url),
+          locations,
+          workplace: j.telecommuting === true ? 'Remote' : workplaceOf('', locations),
+          salary: '',
+          postedAt: time(j.published_on),
+        };
+      });
+    },
+  },
 };
 
-/** Accepts a company name or a pasted board link, and lists the board addresses worth trying. */
-export function boardCandidates(company: string): { providers: Provider[]; slugs: string[] } {
-  const link = company.match(BOARD_LINK);
-  if (link) {
-    return { providers: [(link[1] ?? link[2] ?? link[3]).toLowerCase() as Provider], slugs: [link[4]] };
-  }
+const GUESSED: Provider[] = ['greenhouse', 'lever', 'ashby'];
+
+export interface Candidate {
+  provider: Provider;
+  slug: string;
+}
+
+/**
+ * Lists the board addresses worth trying for a company name or a pasted board link, best first.
+ * Each group is tried together, and the next one only when it finds nothing.
+ * Workable is never guessed: it blocks visitors who ask for boards that do not exist.
+ */
+export function boardCandidates(company: string): Candidate[][] {
+  const link = readLink(company);
+  if (link) return [[link]];
+  // A link to a single Workable job does not say whose it is.
+  if (/apply\.workable\.com/i.test(company)) return [];
+  const known = COMPANY_BOARDS.get(company.trim().toLowerCase().replace(/’/g, "'"));
+  if (known) return [[known]];
   const words = company
     .normalize('NFKD')
     .replace(/[\u0300-\u036f'’]/g, '')
@@ -159,40 +268,94 @@ export function boardCandidates(company: string): { providers: Provider[]; slugs
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
   if (words.length > 1 && /^(inc|llc|ltd|corp|co)$/.test(words[words.length - 1])) words.pop();
-  return {
-    providers: ['greenhouse', 'lever', 'ashby'],
-    slugs: unique([words.join(''), words.join('-')]),
-  };
+  const slugs = unique([words.join(''), words.join('-')]);
+  return [
+    ...slugs.map((slug) => GUESSED.map((provider) => ({ provider, slug }))),
+    ...slugs.slice(0, 1).map((slug) => [{ provider: 'smartrecruiters' as const, slug }]),
+  ];
 }
 
-const BOARD_LINK = /(?:(?:job-)?boards\.(greenhouse)\.io|jobs\.(lever)\.co|jobs\.(ashby)hq\.com)\/([\w.%-]+)/i;
+const BOARD_LINKS: [Provider, RegExp][] = [
+  ['greenhouse', /(?:job-)?boards\.greenhouse\.io\/([\w.%-]+)/i],
+  ['lever', /jobs\.lever\.co\/([\w.%-]+)/i],
+  ['ashby', /jobs\.ashbyhq\.com\/([\w.%-]+)/i],
+  ['smartrecruiters', /(?:jobs|careers)\.smartrecruiters\.com\/(?:oneclick-ui\/company\/)?([\w.%-]+)/i],
+  ['workable', /apply\.workable\.com\/(?!j\/)([\w.%-]+)/i],
+];
+
+function readLink(company: string): Candidate | null {
+  for (const [provider, pattern] of BOARD_LINKS) {
+    const slug = company.match(pattern)?.[1];
+    if (slug) return { provider, slug };
+  }
+  return null;
+}
 
 /** What to call a company on screen. A pasted board link is shown as its last part. */
-export const companyLabel = (company: string) => company.match(BOARD_LINK)?.[4] ?? company;
+export const companyLabel = (company: string) => readLink(company)?.slug ?? company;
 
-async function fetchBoard(company: string, provider: Provider, slug: string): Promise<Board | null> {
-  const { api, board, parse } = PROVIDERS[provider];
-  const res = await fetch(api(slug), {
-    credentials: 'omit',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+async function getJson(url: string, provider: Provider): Promise<unknown> {
+  const res = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${provider} answered ${res.status}`);
-  const jobs = parse(await res.json());
-  if (!jobs) throw new Error(`${provider} sent an unexpected answer`);
+  return res.json();
+}
+
+/** SmartRecruiters allows eight requests at once, and several companies load together. */
+const MAX_PAGES_AT_ONCE = 5;
+let pagesLoading = 0;
+const queue: (() => void)[] = [];
+
+async function takeTurn<T>(load: () => Promise<T>): Promise<T> {
+  if (pagesLoading >= MAX_PAGES_AT_ONCE) await new Promise<void>((go) => queue.push(go));
+  else pagesLoading++;
+  try {
+    return await load();
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else pagesLoading--;
+  }
+}
+
+async function fetchBoard(company: string, { provider, slug }: Candidate): Promise<Board | null> {
+  const { api, board, parse } = PROVIDERS[provider];
+  const read = (data: unknown) => {
+    const jobs = parse(data);
+    if (!jobs) throw new Error(`${provider} sent an unexpected answer`);
+    return jobs;
+  };
+  const first = await getJson(api(slug), provider);
+  if (first === null) return null;
+  const jobs = read(first);
+
+  let total: number | undefined;
+  if (provider === 'smartrecruiters') {
+    const open = Number(obj(first).totalFound) || 0;
+    // SmartRecruiters answers "no jobs" for a company it does not know.
+    if (open === 0) return null;
+    const pages = Math.min(Math.ceil(open / PAGE_SIZE), MAX_PAGES);
+    const rest = Array.from({ length: pages - 1 }, (_, i) => `${api(slug)}&offset=${(i + 1) * PAGE_SIZE}`);
+    const answers = await Promise.all(rest.map((url) => takeTurn(() => getJson(url, provider))));
+    jobs.push(...answers.flatMap(read));
+    if (open > pages * PAGE_SIZE) total = open;
+  }
   return {
     provider,
     slug,
     url: board(slug),
-    jobs: jobs.filter((j) => j.title && j.url.startsWith('https://')).map((j) => ({ ...j, company })),
+    total,
+    jobs: jobs
+      // Block's http links lose the job on the way to https, and the https address opens it.
+      .map((j) => ({ ...j, company, url: j.url.replace(/^http:\/\//i, 'https://') }))
+      .filter((j) => j.title && j.url.startsWith('https://')),
   };
 }
 
 export async function findCompany(company: string): Promise<CompanyResult> {
-  const { providers, slugs } = boardCandidates(company);
   let failed = false;
-  for (const slug of slugs) {
-    const settled = await Promise.allSettled(providers.map((p) => fetchBoard(company, p, slug)));
+  for (const group of boardCandidates(company)) {
+    const settled = await Promise.allSettled(group.map((c) => fetchBoard(company, c)));
     failed ||= settled.some((r) => r.status === 'rejected');
     const boards = settled.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
     // A company that moved systems can leave an empty board behind. Prefer boards with roles.

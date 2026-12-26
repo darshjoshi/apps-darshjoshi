@@ -100,7 +100,8 @@ export function baseline(search: PastSearch, now: number): { ids: SeenJobs; at: 
 
 /** New means the company was checked last time and this job was not there. */
 export function isNewJob(job: LiveJob, seen: SeenJobs): boolean {
-  const ids = seen[companyKey(job.company)];
+  // The feed shows a part of what is open, so a job missing from it last time may still be old.
+  const ids = job.source ? undefined : seen[companyKey(job.company)];
   return ids !== undefined && !ids.includes(job.id);
 }
 

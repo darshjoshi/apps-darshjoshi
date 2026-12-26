@@ -2,13 +2,14 @@
 
 import { FormEvent, useState } from 'react';
 import { X } from 'lucide-react';
-import { SUGGESTED_COMPANIES } from '@/lib/job-finder/companies';
+import { SUGGESTED_COMPANIES, startersFor } from '@/lib/job-finder/companies';
 import { CompanyResult, PROVIDERS, companyLabel } from '@/lib/job-finder/liveJobs';
-import { MAX_COMPANIES, STARTER_COMPANIES, companyList } from '@/lib/job-finder/queries';
+import { MAX_COMPANIES, companyList } from '@/lib/job-finder/queries';
 import { loadCompanies } from '@/lib/job-finder/useCompanies';
 import { HELP, INPUT, LABEL, SECONDARY, SMALL, plural } from './ui';
 
 interface CompanyPickerProps {
+  title: string;
   companies: string[];
   result: (company: string) => CompanyResult | undefined;
   onChange: (companies: string[]) => void;
@@ -28,9 +29,10 @@ function Coverage({ company, result }: { company: string; result: CompanyResult 
     );
   }
   const jobs = result.boards.reduce((n, b) => n + b.jobs.length, 0);
+  const open = result.boards.reduce((n, b) => n + (b.total ?? b.jobs.length), 0);
   return (
     <>
-      {plural(jobs, 'open job')}, shown live from{' '}
+      {open > jobs ? `Newest ${jobs} of ${open} open jobs` : plural(jobs, 'open job')}, shown live from{' '}
       {result.boards.map((b, i) => (
         <span key={b.url}>
           {i > 0 && ' and '}
@@ -45,11 +47,11 @@ function Coverage({ company, result }: { company: string; result: CompanyResult 
 }
 
 /** Pick the companies to watch, and see at once which ones can be shown live. */
-export function CompanyPicker({ companies, result, onChange }: CompanyPickerProps) {
+export function CompanyPicker({ title, companies, result, onChange }: CompanyPickerProps) {
   const [typed, setTyped] = useState('');
   const full = companies.length >= MAX_COMPANIES;
   const add = (names: string) => onChange(companyList([...companies, names].join(',')));
-  const suggestions = [...STARTER_COMPANIES, ...SUGGESTED_COMPANIES].filter(
+  const suggestions = [...new Set([...startersFor(title), ...SUGGESTED_COMPANIES])].filter(
     (name) => !companies.some((c) => c.toLowerCase() === name.toLowerCase())
   );
 
@@ -83,7 +85,7 @@ export function CompanyPicker({ companies, result, onChange }: CompanyPickerProp
         <p className={HELP}>
           {full
             ? `That is the most we can check at once (${MAX_COMPANIES}). Remove one to add another.`
-            : 'Type a name, or paste a link to their Greenhouse, Lever or Ashby job board. Boards are matched by name, so check the link is the right company.'}
+            : 'Type a name, or paste a link to their Greenhouse, Lever, Ashby, SmartRecruiters or Workable job board. Boards are matched by name, so check the link is the right company.'}
         </p>
       </form>
 

@@ -9,8 +9,9 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { startersFor } from '../lib/job-finder/companies.ts';
 import { filterJobs, levelOf, placeMatches, titleMatches } from '../lib/job-finder/matching.ts';
-import { DEFAULT_DATE_RANGE, STARTER_COMPANIES, aliasesFor, getDateRange, liveTitles } from '../lib/job-finder/queries.ts';
+import { DEFAULT_DATE_RANGE, aliasesFor, getDateRange, liveTitles } from '../lib/job-finder/queries.ts';
 import { fetchLive, loadFixture, saveFixture } from './data.mjs';
 
 const DAY = 86_400_000;
@@ -36,6 +37,9 @@ export const PERSONAS = [
   { who: 'Data analyst, remote only', title: 'Data Analyst', remoteOnly: true },
   { who: 'Product designer', title: 'Product Designer' },
   { who: 'Account executive in New York', title: 'Account Executive', locations: ['New York'] },
+  // National searches in large fields. The aim is reach: enough jobs, from more than a few employers.
+  { who: 'Nurse, United States', title: 'Registered Nurse', locations: ['United States'], jobs: [20, Infinity], employers: 5 },
+  { who: 'Project manager, United States', title: 'Project Manager', locations: ['United States'], jobs: [20, Infinity], employers: 5 },
 ];
 
 /** With fewer right answers than this in the labels, a share is shown but not judged. */
@@ -49,10 +53,10 @@ const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.l
 /** `matcher` is the code under test, so another version can be measured the same way. */
 export function measure({ results, collectedAt }, labels, matcher = { filterJobs, levelOf, placeMatches, titleMatches }) {
   const all = results.flatMap((r) => r.boards.flatMap((b) => b.jobs));
-  const starter = new Set(STARTER_COMPANIES);
-  const firstVisit = all.filter((j) => starter.has(j.company));
 
   const searches = PERSONAS.map((p) => {
+    const starters = new Set(startersFor(p.title));
+    const firstVisit = all.filter((j) => starters.has(j.company));
     const filter = {
       titles: titlesFor(p.title),
       locations: p.locations ?? [],
@@ -66,6 +70,9 @@ export function measure({ results, collectedAt }, labels, matcher = { filterJobs
     return {
       who: p.who,
       jobs: matches.length,
+      employers: new Set(matches.map((j) => j.company)).size,
+      range: p.jobs ?? TARGETS.jobsPerSearch,
+      minEmployers: p.employers ?? 1,
       nearMisses: near.length,
       medianAgeDays: median(ages),
       recentShare: share(ages.filter((a) => a <= 30).length, matches.length),
@@ -126,11 +133,12 @@ export function measure({ results, collectedAt }, labels, matcher = { filterJobs
 
 /** Every number that is below its pass mark. */
 export function failures({ searches, roles, holdout, places }) {
-  const [min, max] = TARGETS.jobsPerSearch;
   const out = [];
   const below = (name, what, value, target) => value !== null && value < target && out.push(`${name}: ${what} ${pct(value)}, wanted ${pct(target)}`);
   for (const s of searches) {
+    const [min, max] = s.range;
     if (s.jobs < min || s.jobs > max) out.push(`${s.who}: ${s.jobs} jobs, wanted ${min} to ${max}`);
+    if (s.jobs > 0 && s.employers < s.minEmployers) out.push(`${s.who}: ${s.employers} employers, wanted ${s.minEmployers}`);
     if (s.copies !== null && s.copies > TARGETS.copies) out.push(`${s.who}: ${pct(s.copies)} repeated jobs, wanted at most ${pct(TARGETS.copies)}`);
   }
   for (const r of [...roles, ...holdout.map((h) => ({ ...h, role: `${h.role} (fresh titles)` }))]) {
@@ -162,10 +170,10 @@ export function report(result, { details = false } = {}) {
     `DATA  ${data.companiesFound} of ${data.companies} companies found, ${data.jobs} open jobs.`,
     `      Date on ${pct(data.withDate)}, workplace on ${pct(data.withWorkplace)}, pay on ${pct(data.withSalary)}.`,
     '',
-    `RIGHT AMOUNT  what each person gets from the ${STARTER_COMPANIES.length} starter companies (wanted: ${TARGETS.jobsPerSearch.join(' to ')} jobs)`,
+    `RIGHT AMOUNT  what each person gets from the starter companies of their role (wanted: ${TARGETS.jobsPerSearch.join(' to ')} jobs unless the search says more)`,
     table(
-      ['Search', 'Jobs', 'Near misses', 'Median age', 'Last 30 days', 'Repeats'],
-      searches.map((s) => [s.who, s.jobs, s.nearMisses, s.medianAgeDays === null ? 'n/a' : `${Math.round(s.medianAgeDays)} d`, pct(s.recentShare), pct(s.copies)])
+      ['Search', 'Jobs', 'Employers', 'Near misses', 'Median age', 'Last 30 days', 'Repeats'],
+      searches.map((s) => [s.who, s.jobs, s.employers, s.nearMisses, s.medianAgeDays === null ? 'n/a' : `${Math.round(s.medianAgeDays)} d`, pct(s.recentShare), pct(s.copies)])
     ),
     '',
     'RIGHT JOBS  checked against job titles labelled by hand',

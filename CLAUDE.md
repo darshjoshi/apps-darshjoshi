@@ -400,14 +400,18 @@ const options = [
 ### App 2: Job Search X-Ray
 - **Route**: `/job-finder` (landing page) and `/job-finder/try` (tool)
 - **Purpose**: Help job seekers find fresh openings at the source: company hiring platforms
-- **Frontend-only**: no backend routes
+- **Backend**: one route, `GET /api/job-finder/jobs`, for jobs from employers the browser cannot read
 
 **Code:**
-- `lib/job-finder/queries.ts` - URL state, popular roles, starter companies, Google query building (pure functions)
-- `lib/job-finder/liveJobs.ts` - Reads public Greenhouse, Lever and Ashby job boards
+- `lib/job-finder/queries.ts` - URL state, popular roles, Google query building (pure functions)
+- `lib/job-finder/companies.ts` - Checked company names and their board addresses, and the starting companies for each kind of job
+- `lib/job-finder/titles.ts` - Plurals, typos, short forms and spellings of job titles (pure functions)
+- `lib/job-finder/liveJobs.ts` - Reads public Greenhouse, Lever, Ashby, SmartRecruiters and Workable job boards
 - `lib/job-finder/matching.ts` - Decides which live jobs fit a search: title, place, level, date (pure functions)
 - `lib/job-finder/memory.ts` - Saved, applied and hidden jobs, and past searches (pure functions). `useMemory.ts` keeps it in localStorage
 - `lib/job-finder/useCompanies.ts` - One shared cache of job boards for the whole page
+- `lib/job-finder/feed.ts` - Merges the listings our server looked up into the list (pure functions). `useFeed.ts` loads them
+- `backend/app/services/job_feed.py` - Asks Headcount Labs for employers' own listings at the moment of a search. Keeps no jobs. Tests: `python -m unittest discover tests` in `backend/`
 - `lib/job-finder/job-finder.test.mjs` - Tests, run with `npm test` (Node 22.18+)
 - `benchmark/` - `npm run benchmark` measures whether searches return enough jobs and the right jobs. See its README
 - `components/job-finder/` - Search bar, filters, company picker, job list, start view, Google searches, welcome popup
@@ -417,8 +421,18 @@ const options = [
 - Google drops everything after 32 words without warning. Build queries through `buildQueryPlan`, which trims optional terms and reports them.
 - Use `localDate` for `after:` dates. `toISOString()` gives the UTC date, which is tomorrow during US evenings.
 - No minus keywords in Google. The level filter applies to live jobs only, where it is read from the job title.
-- Live jobs are fetched by the visitor's browser. Boards are guessed from the company name, or taken from a pasted board link.
+- Live jobs are fetched by the visitor's browser. A board comes from a pasted link, then from `companies.ts`, then from a guess on the company name.
+- Never guess Workable addresses: it blocks visitors for a while after requests for accounts that do not exist.
+- SmartRecruiters sends 100 jobs a page, newest first. We read at most 1,000 per company and say so in the company picker.
+- A search with no `companies` in the link uses `startersFor(title)`. A starting set nobody changed follows the title and stays out of the link.
 - Run `npm run benchmark` after any change to `matching.ts`, to popular roles or to the starter companies. Its labels were made by hand and must not be changed to make a number pass.
+- **We store no jobs.** The owner decided this. Do not add a job database, a daily copy or an answer cache. Equal searches running at the same moment may share one request.
+- The wider search needs `HEADCOUNT_API_KEY` on the backend. Without it the tool works with company boards only. Headcount Labs keeps the list and checks most of it every day or two, so never call that part "live".
+- Headcount Labs' terms: show "Job data: Headcount Labs, ODbL 1.0" with a link wherever its jobs are shown, and a posting's own credit when it is required.
+- Its free plan has 100,000 jobs a month and counts the jobs it returns. A search takes about 50. `HEADCOUNT_DAILY_JOBS` stops us before the limit, and `HEADCOUNT_VISITOR_JOBS` keeps one visitor from using up the day.
+- Only employers' own links are shown. Job sites, copies and staffing agencies are left out in `job_feed.py`.
+- Searches around a city are sent unsorted and without `employer_site`, because sorted ones run into their time limit. When one still fails, the city's name is searched instead.
+- It has no order by posting date, so the last 7 days are asked for first and older jobs only when those are few. Use `title`, because `title_advanced` often runs into its 25 second limit.
 - A job is "new" when its company was read on the last visit and the job was not there. A reload within 30 minutes is the same visit.
 
 ## App Development Best Practices
@@ -852,7 +866,7 @@ frontend/
 │   │   ├── page.tsx                  # Landing page (white paper)
 │   │   └── try/
 │   │       └── page.tsx              # Interactive tool page
-│   ├── job-finder/                   # Frontend-only app example
+│   ├── job-finder/                   # Mostly runs in the browser, with one backend route
 │   │   ├── layout.tsx                # App-specific metadata
 │   │   ├── page.tsx                  # Landing page (white paper)
 │   │   └── try/

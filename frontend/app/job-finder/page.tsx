@@ -18,7 +18,7 @@ const REASONS = [
 ];
 
 const STEPS = [
-  { title: 'Search a job title', body: 'A title is enough. Add a location, then pick the companies you care about.' },
+  { title: 'Search a job title', body: 'A title is enough. You start with companies that hire for that kind of work, and can pick your own.' },
   { title: 'Go through one list', body: 'Open jobs from all your companies, newest first. Save, mark as applied or hide each one.' },
   { title: 'Come back for what is new', body: 'Your searches are remembered. Next time, new jobs are marked, and Google searches cover the rest.' },
 ];
@@ -75,8 +75,9 @@ export default function JobFinderLanding() {
             search.
           </p>
           <p>
-            This tool does that part for you. Enter a role and see open jobs read live from the companies you pick, in one
-            list. For every other company, you get one strong Google search plus a few alternatives.
+            This tool does that part for you. Enter a role and a place, and see employers&apos; own listings in one list. Every
+            link goes to the employer&apos;s site or hiring system, not to a copy on a job board. For the rest, you get one strong Google search and a few
+            alternatives.
           </p>
         </div>
       </section>
@@ -110,17 +111,27 @@ export default function JobFinderLanding() {
         <h2 className="text-3xl font-bold mb-4">Live Openings</h2>
         <div className="space-y-4 text-sm leading-relaxed">
           <p>
-            Greenhouse, Lever and Ashby let anyone read a company&apos;s public job board. Your browser reads the board
+            Greenhouse, Lever, Ashby, SmartRecruiters and Workable let anyone read a company&apos;s public job board. Your browser reads the board
             of each company you pick, then shows the jobs that match your title, location, date and level in one list,
             with pay where the company publishes it.
           </p>
           <p>
             You can save a job, mark it as applied or hide it. The tool also remembers your searches and marks the
-            jobs that are new since your last visit. All of this stays in your browser, with no account.
+            jobs that are new since your last visit. Your lists stay in your browser, with no account.
           </p>
           <p>
-            Companies on other systems, such as Workday, can&apos;t be listed this way. The Google searches still cover
-            them.
+            Most hospitals, schools, shops and other large employers use systems that can&apos;t be read this way. When
+            you search, our server asks Headcount Labs, which reads employers&apos; career sites and checks most of them
+            every day or two. A job that just closed can still show for a while. We leave out known staffing agencies and links to other job boards,
+            and tell you when an old listing got a new date. We keep no list of jobs, and only your title, place,
+            date and remote choice are sent.
+          </p>
+          <p className="text-xs text-gray-600">
+            Job data:{' '}
+            <a href="https://headcountlabs.com" target="_blank" rel="noopener noreferrer" className="underline">
+              Headcount Labs
+            </a>
+            , ODbL 1.0
           </p>
         </div>
       </section>
