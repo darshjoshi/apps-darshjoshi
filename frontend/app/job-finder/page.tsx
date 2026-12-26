@@ -121,8 +121,8 @@ export default function JobFinderLanding() {
           </p>
           <p>
             Most hospitals, schools, shops and other large employers use systems that can&apos;t be read this way. When
-            you search, our server asks Headcount Labs, which reads employers&apos; career sites and checks them about once
-            a day. A job that just closed can still show for a while. We leave out known staffing agencies and links to other job boards,
+            you search, our server asks Headcount Labs, which reads employers&apos; career sites and checks most of them
+            every day or two. A job that just closed can still show for a while. We leave out known staffing agencies and links to other job boards,
             and tell you when an old listing got a new date. We keep no list of jobs, and only your title, place,
             date and remote choice are sent.
           </p>

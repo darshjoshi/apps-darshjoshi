@@ -34,7 +34,7 @@ export function SourceCredit({ jobs }: { jobs: LiveJob[] }) {
       <a href="https://headcountlabs.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-black">
         Headcount Labs
       </a>
-      , ODbL 1.0. Listings from other employers are checked about once a day, so a few may have closed.
+      , ODbL 1.0. Most of these listings are checked every day or two, so a few may have closed.
     </p>
   );
 }

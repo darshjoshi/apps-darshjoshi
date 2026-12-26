@@ -25,10 +25,11 @@ async def find_jobs(
 ) -> Dict[str, Any]:
     """Employers' own listings with this title, recent ones first, in the shape of the frontend's LiveJob."""
     response.headers["Cache-Control"] = "no-store"
-    # The host's proxy puts the visitor's address first. It is only counted, for one day, in memory.
-    address = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    # Only counted, for one day, in memory. Render's proxy sets the first header, and a visitor can fake the second.
+    forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "")
+    address = forwarded.split(",")[0].strip()
     visitor = address or (request.client.host if request.client else "")
     try:
         return await feed.search(title, place, days, remote, after, visitor)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise HTTPException(status_code=422, detail="`after` must come from the page before")

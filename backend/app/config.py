@@ -44,11 +44,11 @@ class Settings(BaseSettings):
     # Free key: https://headcountlabs.com/data/keys
     HEADCOUNT_API_KEY: str = ""
     # The free plan has 100,000 jobs a month, and new accounts 1,000 requests a day and 60 a minute.
-    HEADCOUNT_DAILY_JOBS: int = 3200
+    HEADCOUNT_DAILY_JOBS: int = 3000
     HEADCOUNT_DAILY_REQUESTS: int = 950
     HEADCOUNT_MINUTE_REQUESTS: int = 50
-    # So one visitor cannot use up the day for everyone. A search takes one to four requests, sometimes more.
-    HEADCOUNT_VISITOR_REQUESTS: int = 120
+    # So one visitor cannot use up the day for everyone. A search takes about 50.
+    HEADCOUNT_VISITOR_JOBS: int = 600
 
     model_config = SettingsConfigDict(
         env_file=".env",

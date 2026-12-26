@@ -29,8 +29,9 @@ PAGE_SIZE = 50  # Jobs asked for at a time, over all names and places of a searc
 FEW_JOBS = 20  # With fewer recent jobs than this, older ones are asked for as well.
 RECENT_DAYS = 7  # The list cannot be sorted by posting date, so the newest jobs are asked for first.
 CITY_MILES = 25
-TIMEOUT_S = 28  # They stop a search themselves after 25 seconds.
-AROUND_TIMEOUT_S = 12  # Around a city the answer comes in 1 to 5 seconds, or not at all.
+TIMEOUT_S = 18
+AROUND_TIMEOUT_S = 10  # Around a city the answer comes in 1 to 5 seconds, or not at all.
+SLOW_S = 10  # After a slower first round, older jobs wait until asked for. The page gives up after 45 seconds.
 PAUSE_S = 600
 MAX_CHECK_AGE = timedelta(days=14)  # A listing nobody has looked at for longer may well be closed.
 REPOST_AGE = timedelta(days=14)
@@ -81,19 +82,26 @@ CITIES = {
     "dc": "Washington, DC", "washington dc": "Washington, DC", "washington, dc": "Washington, DC",
 }
 
-# Networks that copy listings from employers, and software used by staffing agencies. At most 10 can be left out.
-LEFT_OUT_SOURCES = ("directemployers", "welcometothejungle", "recruiterflow", "bullhorn", "jobadder")
+# Networks that copy listings from employers, and software made for staffing agencies. At most 10 can be left out.
+LEFT_OUT_SOURCES = (
+    "directemployers", "welcometothejungle", "recruiterflow", "bullhorn", "jobadder", "manatal", "zoho_recruit",
+)
 # Job sites. A listing that only leads to one of these is not the employer's own.
 JOB_SITES = re.compile(
-    r"(^|\.)(adzuna|builtin|careerbuilder|dice|doximity|glassdoor|indeed|jobgether|jooble|lensa|linkedin|monster|"
-    r"ourability|simplyhired|snagajob|talent|wellfound|ziprecruiter)\.(com|co|org|net|jobs)$|-(healthcare|jobs)\.jobs$"
+    r"(^|\.)(adzuna|appcast|builtin|careerbuilder|dejobs|doximity|flexjobs|glassdoor|healthecareers|indeed|jobgether|"
+    r"jobot|jooble|lensa|naukri|ourability|reed|seek|simplyhired|snagajob|talentify|themuse|totaljobs|vivian|wellfound|"
+    r"ziprecruiter)\.(co\.|com\.)?[a-z]+$|^(www\.)?(dice|linkedin|monster|talent)\.(co\.|com\.)?[a-z]+$|-(healthcare|jobs)\.jobs$"
 )
 # Staffing agencies and job sites that list other companies' jobs, often without saying whose they are.
 AGENCIES = re.compile(
-    r"\b(staffing|recruit(ing|ers?|ment)|talent (solutions|partners)|employment (agency|services)|personnel services|"
-    r"jobgether|amn healthcare|aya healthcare|cross country|medical solutions|aerotek|actalent|teksystems|insight global|"
-    r"robert half|randstad|adecco|manpower(group)?|kelly services|kforce|apex systems|beacon hill|"
-    r"express employment|the staff pad|peopleready|trueblue|lensa|cybercoders|motion recruitment)\b",
+    r"\b(staffing|recruiters?|recruitment|talent (solutions|partners)|employment agency|(human resources|personnel) services|"
+    r"(truck|driver|medical|healthcare|executive|technical) recruiting|cross country (healthcare|nurses|medical)|"
+    r"beacon hill (solutions|associates)|supplemental health care|express employment)\b|"
+    r"^(24-mag|actalent|addison group|adecco|aerotek|akkodis|allegis|amn healthcare|apex systems|aya healthcare|"
+    r"collabera|creative circle|cybercoders|derex technologies|hays|host healthcare|insight global|ironside human resources|"
+    r"jobgether|jobot|judge group|kelly services|kforce|lensa|manpower(group)?|medical solutions(,? (llc|inc))?$|"
+    r"motion recruitment|peopleready|pivotal solutions|randstad|robert half|spherion|staffmark|teksystems|"
+    r"the judge group|the staff pad|totalmed|trueblue|trustaff|vaco)\b",
     re.I,
 )
 WORKPLACE = {"remote": "Remote", "hybrid": "Hybrid", "in_person": "On-site"}
@@ -166,6 +174,9 @@ def _time(value: Any) -> Optional[datetime]:
 
 
 def _ms(when: Optional[datetime]) -> Optional[int]:
+    # Midnight means that only the day is known. Noon is the same day in America too.
+    if when and when.time() == datetime.min.time():
+        when += timedelta(hours=12)
     return int(when.timestamp() * 1000) if when else None
 
 
@@ -287,15 +298,15 @@ class JobFeed:
         self._day = ""
         self._jobs_today = 0
         self._asked_today = 0
-        self._visitors: Counter[str] = Counter()
+        self._visitors: Counter[str] = Counter()  # Jobs sent to each visitor today.
         self._paused_until = 0.0
 
     @property
     def ready(self) -> bool:
         return bool(settings.HEADCOUNT_API_KEY)
 
-    def _spend(self, visitor: str) -> None:
-        """Counts one request, or refuses it when a limit is reached."""
+    def _spend(self, visitor: str, jobs: int) -> None:
+        """Counts one request for this many jobs, or refuses it when a limit is reached."""
         now, day = time.monotonic(), datetime.now(timezone.utc).date().isoformat()
         if day != self._day:
             self._day, self._jobs_today, self._asked_today = day, 0, 0
@@ -304,14 +315,15 @@ class JobFeed:
             self._minute.popleft()
         if (
             now < self._paused_until
-            or self._jobs_today >= settings.HEADCOUNT_DAILY_JOBS
+            or self._jobs_today + jobs > settings.HEADCOUNT_DAILY_JOBS
             or self._asked_today >= settings.HEADCOUNT_DAILY_REQUESTS
-            or self._visitors[visitor] >= settings.HEADCOUNT_VISITOR_REQUESTS
+            or self._visitors[visitor] + jobs > settings.HEADCOUNT_VISITOR_JOBS
             or len(self._minute) >= settings.HEADCOUNT_MINUTE_REQUESTS
         ):
             raise FeedBusy
         self._asked_today += 1
-        self._visitors[visitor] += 1
+        self._jobs_today += jobs
+        self._visitors[visitor] += jobs
         self._minute.append(now)
 
     async def _get(self, params: dict[str, str]) -> Any:
@@ -338,13 +350,17 @@ class JobFeed:
             raise FeedError from None
 
     async def _load(self, params: dict[str, str], visitor: str) -> tuple[list, str]:
-        self._spend(visitor)
+        asked = int(params["limit"])
+        self._spend(visitor, asked)
         data = _dict(await self._get(params))
         rows = data.get("data")
         if not isinstance(rows, list):
             logger.error("Headcount Labs sent an unexpected answer")
             raise FeedError
-        self._jobs_today += len(rows)
+        # Only the jobs that came count. Those asked for were set aside, in case other requests come in between.
+        unused = max(asked - len(rows), 0)
+        self._jobs_today -= min(unused, self._jobs_today)
+        self._visitors[visitor] -= min(unused, self._visitors[visitor])
         return rows, _text(data.get("next_cursor"))
 
     async def _ask(self, params: dict[str, str], visitor: str) -> tuple[list, str]:
@@ -423,7 +439,7 @@ class JobFeed:
         ]
         spots = read_after(after, len(queries))
         found: dict[str, dict] = {}
-        status, now = "ok", datetime.now(timezone.utc)
+        status, now, start = "ok", datetime.now(timezone.utc), time.monotonic()
         # Usually one round. A second one adds older jobs when few are recent.
         for _ in range(2):
             open_spots = [i for i, spot in enumerate(spots) if spot]
@@ -440,7 +456,7 @@ class JobFeed:
                 else:
                     rows, spots[i] = answer
                     found |= {job["id"]: job for job in (read_job(row, now) for row in rows) if job}
-            if status != "ok" or len(found) >= FEW_JOBS or not any(spots):
+            if status != "ok" or len(found) >= FEW_JOBS or not any(spots) or time.monotonic() - start > SLOW_S:
                 break
         return {
             "status": status,

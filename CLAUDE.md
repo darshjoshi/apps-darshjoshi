@@ -427,9 +427,9 @@ const options = [
 - A search with no `companies` in the link uses `startersFor(title)`. A starting set nobody changed follows the title and stays out of the link.
 - Run `npm run benchmark` after any change to `matching.ts`, to popular roles or to the starter companies. Its labels were made by hand and must not be changed to make a number pass.
 - **We store no jobs.** The owner decided this. Do not add a job database, a daily copy or an answer cache. Equal searches running at the same moment may share one request.
-- The wider search needs `HEADCOUNT_API_KEY` on the backend. Without it the tool works with company boards only. Headcount Labs keeps the list and checks it about daily, so never call that part "live".
+- The wider search needs `HEADCOUNT_API_KEY` on the backend. Without it the tool works with company boards only. Headcount Labs keeps the list and checks most of it every day or two, so never call that part "live".
 - Headcount Labs' terms: show "Job data: Headcount Labs, ODbL 1.0" with a link wherever its jobs are shown, and a posting's own credit when it is required.
-- Its free plan has 100,000 jobs a month and counts the jobs it returns. A search takes about 50. `HEADCOUNT_DAILY_JOBS` stops us before the limit.
+- Its free plan has 100,000 jobs a month and counts the jobs it returns. A search takes about 50. `HEADCOUNT_DAILY_JOBS` stops us before the limit, and `HEADCOUNT_VISITOR_JOBS` keeps one visitor from using up the day.
 - Only employers' own links are shown. Job sites, copies and staffing agencies are left out in `job_feed.py`.
 - Searches around a city are sent unsorted and without `employer_site`, because sorted ones run into their time limit. When one still fails, the city's name is searched instead.
 - It has no order by posting date, so the last 7 days are asked for first and older jobs only when those are few. Use `title`, because `title_advanced` often runs into its 25 second limit.

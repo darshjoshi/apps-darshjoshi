@@ -247,7 +247,7 @@ export function Results({ search, onChange }: ResultsProps) {
                 ))}
               </ul>
             )}
-            {showNear && shown.length === 0 && <SourceCredit jobs={nearLeft.map((n) => n.job)} />}
+            {showNear && !shown.some((j) => j.source) && <SourceCredit jobs={nearLeft.map((n) => n.job)} />}
           </div>
         )}
       </section>

@@ -67,16 +67,18 @@ class ReadJob(unittest.TestCase):
         )
 
     def test_only_the_employers_own_link_is_shown(self):
-        for url in ["https://www.doximity.com/x", "https://cvs.ourability.jobs/x", "https://www.indeed.com/x", "javascript:alert(1)", None, 5]:
+        for url in ["https://www.glassdoor.co.uk/x", "https://www.monster.co.uk/x", "https://www.doximity.com/x", "https://cvs.ourability.jobs/x", "https://www.indeed.com/x", "javascript:alert(1)", None, 5]:
             self.assertIsNone(read_job(row(postings=[posting(posting_url=known(url), application_url=known(url))]), NOW), url)
         copies = [posting(source="directemployers", posting_url=known("https://sutter.dejobs.org/1")), posting()]
         self.assertIn("myworkdayjobs", read_job(row(postings=copies), NOW)["url"])
         self.assertIsNone(read_job(row(postings=copies[:1]), NOW))
-        for url in ["https://jobs.lever.co/x", "https://talent.stanford.edu/x", "https://careers.monstercable.com/x"]:
+        for url in ["https://careers.linkedin.com/x", "https://jobs.lever.co/x", "https://talent.stanford.edu/x", "https://careers.monstercable.com/x"]:
             self.assertEqual(read_job(row(postings=[posting(posting_url=known(url))]), NOW)["url"], url)
 
     def test_agencies_and_unnamed_employers_are_left_out(self):
-        for name in ["AMN Healthcare", "Synergy Medical Staffing", "Jobgether", "10-4 Truck Recruiting", "", None]:
+        for name in ["Siemens Medical Solutions USA, Inc.", "Cross Country Home Services", "Department of Employment Services", "U.S. Army Recruiting Command", "Haystack"]:
+            self.assertIsNotNone(read_job(row(employer_name=known(name)), NOW), name)
+        for name in ["Medical Solutions", "Ironside Human Resources", "AMN Healthcare", "Synergy Medical Staffing", "Jobgether", "10-4 Truck Recruiting", "", None]:
             self.assertIsNone(read_job(row(employer_name=known(name)), NOW), name)
 
     def test_closed_and_long_unchecked_listings_are_left_out(self):
@@ -87,6 +89,11 @@ class ReadJob(unittest.TestCase):
     def test_an_old_listing_with_a_new_date_says_so(self):
         job = read_job(row(postings=[posting(first_seen_at="2026-09-07T00:00:00Z")]), NOW)
         self.assertEqual(datetime.fromtimestamp(job["firstSeenAt"] / 1000, timezone.utc).date().isoformat(), "2026-09-07")
+
+    def test_a_date_without_a_time_stays_the_same_day_in_america(self):
+        job = read_job(row(postings=[posting(source_posted_at="2026-12-25T00:00:00.000Z")]), NOW)
+        in_california = datetime.fromtimestamp(job["postedAt"] / 1000, timezone(timedelta(hours=-8)))
+        self.assertEqual(in_california.date().isoformat(), "2026-12-25")
 
     def test_a_required_credit_is_passed_on(self):
         credit = {"required": True, "text": "Source: X", "link": "https://x.example"}
@@ -123,7 +130,7 @@ class Places(unittest.TestCase):
 
 class Search(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        limits = {"HEADCOUNT_API_KEY": "key", "HEADCOUNT_DAILY_JOBS": 3200, "HEADCOUNT_DAILY_REQUESTS": 950, "HEADCOUNT_MINUTE_REQUESTS": 50, "HEADCOUNT_VISITOR_REQUESTS": 120}
+        limits = {"HEADCOUNT_API_KEY": "key", "HEADCOUNT_DAILY_JOBS": 3200, "HEADCOUNT_DAILY_REQUESTS": 950, "HEADCOUNT_MINUTE_REQUESTS": 50, "HEADCOUNT_VISITOR_JOBS": 600}
         for name, value in limits.items():
             p = patch.object(settings, name, value)
             p.start()
@@ -214,13 +221,13 @@ class Search(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.feed._running, {})
 
     async def test_limits(self):
-        for name, value in {"HEADCOUNT_DAILY_JOBS": 5, "HEADCOUNT_DAILY_REQUESTS": 1, "HEADCOUNT_MINUTE_REQUESTS": 1, "HEADCOUNT_VISITOR_REQUESTS": 1}.items():
+        for name, value in {"HEADCOUNT_DAILY_JOBS": 60, "HEADCOUNT_DAILY_REQUESTS": 1, "HEADCOUNT_MINUTE_REQUESTS": 1, "HEADCOUNT_VISITOR_JOBS": 60}.items():
             self.feed.__init__()
             self.answers["Registered Nurse", "recent"] = range(30)
             with patch.object(settings, name, value):
                 self.assertEqual((await self.find(visitor="a"))["status"], "ok")
                 self.assertEqual((await self.find(visitor="a"))["status"], "busy", name)
-                expected = "ok" if name == "HEADCOUNT_VISITOR_REQUESTS" else "busy"
+                expected = "ok" if name == "HEADCOUNT_VISITOR_JOBS" else "busy"
                 self.assertEqual((await self.find(visitor="b"))["status"], expected, name)
 
     async def test_jobs_found_before_a_problem_are_kept(self):
